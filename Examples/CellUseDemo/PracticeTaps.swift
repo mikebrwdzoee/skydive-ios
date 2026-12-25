@@ -15,16 +15,16 @@ import DeviceHubMedia
     }()
     private(set) var diagnostic = "Waiting for a battle"
     private var profile = -1
-    private var end = Date.distantPast
+    private var verifyBy = Date.distantPast
     private var next = Date.distantPast
-    private var remaining = 0
+    private(set) var armed = false
     private var previous = ArenaCue.waiting
     private var spent: UUID?
     private var invalid = 0
     private var token = UUID()
-    var armed: Bool { remaining > 0 && Date() < end }
+
     func disarm() {
-        remaining = 0
+        armed = false
         previous = .waiting
         token = UUID()
     }
@@ -53,8 +53,7 @@ import DeviceHubMedia
         processed = Date()
         waitingSince = nil
         disarm()
-        end = Date().addingTimeInterval(30)
-        remaining = 3
+        armed = true
         profile = -1
         diagnostic = "Checking layout"
         spent = nil
@@ -116,12 +115,16 @@ import DeviceHubMedia
         guard code >= 0 && code < 4 else { return pause(diagnostic) }
         if code % 2 == 1 { previous = .waiting; return nil }
         if profile != Int(code) { previous = .waiting; profile = Int(code) }
-        guard let read = deck.read(screen), read.elixir >= 0 else { return pause("Elixir meter unclear") }
+        guard let read = deck.read(screen), read.elixir >= 0 else {
+            previous = .waiting
+            diagnostic = "Waiting for elixir"
+            return nil
+        }
         if cue.slot == 0 { diagnostic += " · waiting for playable card" }
         invalid = 0
         if let spent {
             guard !read.hand.contains(where:{ $0?.id == spent }) else {
-                if Date() >= next { disarm(); return "Play unverified. Taps off." }
+                if Date() >= verifyBy { disarm(); return "Play unverified. Taps off." }
                 return nil
             }
             self.spent = nil
@@ -130,7 +133,7 @@ import DeviceHubMedia
         previous = cue
         guard stable, cue.slot > 0, Date() >= next, let card = read.hand[cue.slot-1],
               card.name == cue.name, read.elixir >= card.cost,
-              deck.cue(read,lanes:RivalSample.inspect(screen,samples:[]).0 & 3) == cue else { return nil }
+              deck.cue(read,lanes:RivalSample.inspect(screen,samples:[]).0 & 3, threat:coach.threat, anticipated:coach.anticipated) == cue else { return nil }
         let point = deck.points[cue.slot-1]
         guard abs(Double(point.x)-Double(PracticeDeck.calibratedPoints[cue.slot-1].x)) < 0.03,
               (0.85...0.91).contains(Double(point.y)), (0.48...0.74).contains(cue.y) else { return nil }
@@ -157,11 +160,11 @@ import DeviceHubMedia
                 guard let current = deck.read(check), current.elixir >= card.cost,
                       current.hand[cue.slot-1]?.id == card.id || lifted.read(check)?.hand[cue.slot-1]?.id == card.id else { break }
                 try await tap(cue.x,cue.y,after.metadata.receivedAt)
-                remaining -= 1
+                verifyBy = Date().addingTimeInterval(4)
                 previous = .waiting
                 spent = card.id
-                next = Date().addingTimeInterval(4)
-                return remaining == 0 ? "Taps off." : nil
+                next = Date().addingTimeInterval(1.1)
+                return nil
             }
         } catch { }
         disarm()

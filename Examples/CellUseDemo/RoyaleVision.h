@@ -17,3 +17,6 @@ int royale_choice(const int32_t *costs, const int32_t *roles,
 int royale_arena(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count);
 // -1 unknown HUD, 0 clear, 1 deployment boundary visible.
 int royale_surface(const uint8_t *p,int w,int h,int stride,const uint8_t *anchors,int bytes);
+// Returns a relative score or -1. kind: support, melee, ranged, stun, tank, pump.
+// threat: unknown, air, heavy, swarm, single target.
+int royale_priority(int cost,int role,int kind,int elixir,int reserve,int focus,int defending,int threat,int anticipated);

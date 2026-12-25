@@ -15,6 +15,11 @@ static void fill(int start,int end) {
 }
 static int meter(void) { return royale_meter(frame,W,H,S,0.20,0.95,1463.0/H); }
 int main(void) {
+    assert(royale_priority(8,2,4,9,3,2,0,0,0)>=0);
+    assert(royale_priority(8,2,4,8,3,2,0,0,0)<0);
+    assert(royale_priority(8,2,4,10,3,2,1,2,0)<0);
+    assert(royale_priority(4,2,1,8,2,1,1,1,0)<0);
+    assert(royale_priority(5,0,3,8,2,1,1,2,0)>royale_priority(3,1,2,8,2,1,1,2,0));
     uint8_t deck[N*8]={0}, test[N]={0};
     assert(!royale_sample(frame,W,H,S,0.3,0.85,0.1,test));
     memset(frame,128,sizeof frame);

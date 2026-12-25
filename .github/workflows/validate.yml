@@ -65,7 +65,7 @@ jobs:
         if: always() && !cancelled() && hashFiles('.build/cell-use-demo-unsigned.ipa') != ''
         run: |
           unzip -tq .build/cell-use-demo-unsigned.ipa
-          cp .build/cell-use-demo-unsigned.ipa .build/Skydive-Fresh-unsigned.ipa
+          cp .build/cell-use-demo-unsigned.ipa .build/Skydive-Flow-unsigned.ipa
       - name: Preserve synthetic OCR fixture on failure
         if: failure()
         uses: actions/upload-artifact@v7
@@ -77,6 +77,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always() && !cancelled()
         with:
-          name: Skydive-Fresh-unsigned
-          path: .build/Skydive-Fresh-unsigned.ipa
+          name: Skydive-Flow-unsigned
+          path: .build/Skydive-Flow-unsigned.ipa
           if-no-files-found: error

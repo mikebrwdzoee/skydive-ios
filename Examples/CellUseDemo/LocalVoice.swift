@@ -132,7 +132,7 @@ private actor ScreenReader {
             try engine.start()
             let available = coaching && island.start()
             defer { if coaching { island.finish() } }
-            let end = Date().addingTimeInterval(300)
+            let end = coaching ? Date.distantFuture : Date().addingTimeInterval(300)
             var failures = 0
             status = coaching ? (available ? "Ready. Switch apps and hold the Dynamic Island for the map." : "Live Activity unavailable. Voice tips only.") : "Listening. Switch to your app now."
             while Date() < end && engine.isRunning {
@@ -155,7 +155,7 @@ private actor ScreenReader {
                     case "phone auto":
                         if allowTaps && model.backgrounded && !PracticeTaps.anchors.isEmpty && !UserDefaults.standard.bool(forKey:"practice.enabled") {
                             taps.arm()
-                            reply = "Auto on."
+                            reply = "Auto on until cancelled."
                         } else { reply = "Enable practice taps in the coach first." }
                     case "phone cancel", "phone manual", "phone auto off":
                         taps.disarm()
@@ -326,7 +326,7 @@ struct LocalVoicePanel: View {
                         Button(coaching ? "Start session" : "Start on-device voice") { voice.start(model,coaching:coaching) }
                     }
                 } footer: {
-                    Text("Pair in Phone control first. Keep your iPhone upright. After starting, switch apps. Your mic and screen stay active for up to five minutes. Answers play aloud. Avoid sensitive screens.")
+                    Text("Pair in Phone control first. Keep your iPhone upright. After starting, switch apps. In coach mode your mic and screen stay active until stopped or interrupted. Answers play aloud. Avoid sensitive screens.")
                 }
                 if coaching {
                     Section("Private practice only") {
@@ -334,7 +334,7 @@ struct LocalVoicePanel: View {
                             .disabled(!voice.running || locked)
                         if !voice.arenaStatus.isEmpty { Text(voice.arenaStatus).font(.footnote.bold()) }
                         if locked { Text("View-only is enabled in Clash Royale practice settings.") }
-                        Text("Only for supervised practice. In the arena say Phone auto for up to three plays in 30 seconds. Say Phone cancel to disarm. Return here before switching apps. Screen matching cannot distinguish a full-screen replay or confirm the active app.")
+                        Text("Only for supervised practice. In the arena say Phone auto for continuous play while the arena stays verified. Say Phone cancel to disarm. Return here before switching apps. Screen matching cannot distinguish a full-screen replay or confirm the active app.")
                     }
                     Section("Royale Coach") {
                         Toggle("Speak automatic tips",isOn:Binding(get:{voice.spokenTips},set:{voice.spokenTips = $0}))

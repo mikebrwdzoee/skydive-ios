@@ -203,3 +203,23 @@ int royale_surface(const uint8_t *p,int w,int h,int s,const uint8_t *anchors,int
     }
     return peak>=46 ? 1 : (peak<9 ? 0 : -1);
 }
+
+int royale_priority(int cost,int role,int kind,int e,int reserve,int focus,int defense,int threat,int anticipated) {
+    if (kind<0 || kind>5 || cost<1 || cost>e || e>10) return -1;
+    if (defense) {
+        if (kind>=4 || (threat==1 && kind==1)) return -1;
+        int value=45-cost*2+(role==1?10:0);
+        if ((threat==1 || threat==3) && (kind==2 || kind==3)) value+=30;
+        if (threat==2 && kind==3) value+=42;
+        if ((threat==2 || threat==4) && kind==1) value+=25;
+        return value;
+    }
+    if (e<9 && cost+reserve>e) return -1;
+    if (e<8 && kind>=4) return -1;
+    if (e<8 && role!=focus && role!=0 && !(focus==3 && cost<=3)) return -1;
+    int value=50-cost+(role==focus?8:0);
+    if (e>=8 && kind==5) value+=18;
+    if (e>=9 && kind==4 && !anticipated) value+=26;
+    if (anticipated && (kind>=4 || (anticipated==1 && kind==2) || (anticipated==2 && kind==3))) value-=24;
+    return value;
+}

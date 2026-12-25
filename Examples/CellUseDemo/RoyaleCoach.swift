@@ -76,6 +76,17 @@ struct RoyaleCoach {
     let deck = PracticeDeck.load()
     let samples = RivalSample.load()
     var recent = [String]()
+    var threat: Int32 = 0
+    var anticipated: Int32 = 0
+    private var contact = Date.distantPast
+    private static func classify(_ name:String) -> Int32 {
+        let n = name.lowercased()
+        if ["balloon","dragon","minion","hound","bats","phoenix","flying"].contains(where:{n.contains($0)}) { return 1 }
+        if ["giant","golem","inferno","sparky","pekka","ram"].contains(where:{n.contains($0)}) { return 2 }
+        if ["army","gang","goblin","skeleton","guards"].contains(where:{n.contains($0)}) { return 3 }
+        if ["hog","knight","prince","bandit","valkyrie"].contains(where:{n.contains($0)}) { return 4 }
+        return 0
+    }
     var history = [String]()
     var summary = "Waiting for a readable elixir meter."
     var cue = ArenaCue.waiting
@@ -104,11 +115,20 @@ struct RoyaleCoach {
     mutating func log(_ name:String) -> String {
         let key = name.lowercased()
         seen[key] = Date()
+        contact = Date()
+        threat = Self.classify(name)
         recent.removeAll { $0.lowercased() == key }
         recent.append(name)
         var note = name
         if recent.count > 4 { note += ". " + recent.removeFirst() + " may be back" }
         history = Array((history + [name]).suffix(32))
+        anticipated = 0
+        if history.count >= 5 {
+            let possible = history[history.count-5]
+            if !recent.contains(where:{ $0.lowercased() == possible.lowercased() }) {
+                anticipated = Self.classify(possible)
+            }
+        }
         return note
     }
 
@@ -144,7 +164,8 @@ struct RoyaleCoach {
         }
         let amount = reading.elixir
         let lanes = stable & 3
-        let target = deck.cue(reading,lanes:mask & 3)
+        if -contact.timeIntervalSinceNow > 6 { threat = 0 }
+        let target = deck.cue(reading,lanes:mask & 3,threat:threat,anticipated:anticipated)
         if target == previousCue && (mask & 3) == lanes { cue = target }
         previousCue = target
         let defending = lanes != 0

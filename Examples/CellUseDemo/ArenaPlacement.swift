@@ -2,19 +2,34 @@ import Foundation
 import ActivityKit
 
 extension PracticeDeck {
-    func cue(_ reading:PracticeReading, lanes:Int) -> ArenaCue {
+    func cue(_ reading:PracticeReading, lanes:Int, threat:Int32 = 0, anticipated:Int32 = 0) -> ArenaCue {
         guard reading.elixir >= 0 else { return .waiting }
         let defense = (lanes & 3) != 0
         let focus = defense ? 1 : (reading.elixir >= 8 ? 2 : intent)
         let cards = reading.hand
-        let index = Int(royale_choice(cards.map { Int32($0?.cost ?? 0) },cards.map { Int32($0?.role ?? 0) },
-                                     Int32(reading.elixir),Int32(defense ? 0 : reserve),Int32(focus)))
+        var index = -1
+        var best: Int32 = -1
+        for (i,entry) in cards.enumerated() {
+            guard let candidate = entry else { continue }
+            let n = candidate.name.lowercased()
+            if ["tornado","barrel","fireball","rocket","arrows","poison","zap","log","freeze","lightning"].contains(where:{n.contains($0)}) { continue }
+            let kind:Int32
+            if n.contains("collector") || n.contains("pump") { kind = 5 }
+            else if n.contains("golem") || n.contains("giant") { kind = 4 }
+            else if n.contains("electro") { kind = 3 }
+            else if n.contains("archer") || n.contains("dragon") || n.contains("musketeer") { kind = 2 }
+            else if n.contains("lumber") || n.contains("knight") { kind = 1 }
+            else { kind = 0 }
+            let score = royale_priority(Int32(candidate.cost),Int32(candidate.role),kind,Int32(reading.elixir),
+                                        Int32(reserve),Int32(focus),defense ? 1 : 0,threat,anticipated)
+            if score > best { best = score; index = i }
+        }
         guard cards.indices.contains(index), let card = cards[index] else { return .waiting }
         let name = card.name.lowercased()
         let right = (lanes & 3) != 1
         let lane = right ? "Right" : "Left"
         let point: (Double,Double,String)
-        if name.contains("tornado") || name.contains("barbarian barrel") || name.contains("fireball") { return .waiting }
+
         if name.contains("collector") || name.contains("pump") {
             if defense { return .waiting }
             point = (224,1099,"Behind left tower, inside")
