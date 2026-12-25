@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ "$(uname -s)" != Darwin ]]; then
-  echo "The iOS app build requires macOS and Xcode 27. Use WSL for protocol tests." >&2
+  echo "The iOS app build requires macOS and Xcode 26. Use WSL for protocol tests." >&2
   exit 1
 fi
 for tool in python3 git rustup cargo rg xcodegen xcodebuild; do
@@ -10,11 +10,16 @@ for tool in python3 git rustup cargo rg xcodegen xcodebuild; do
 done
 # Drain all output: grep -q can close the pipe before xcodebuild writes its
 # build-number line, which makes xcodebuild crash under pipefail.
-xcodebuild -version | grep -E '^Xcode 27(\.|$)' >/dev/null || { echo 'Select Xcode 27 with xcode-select.' >&2; exit 1; }
+xcodebuild -version | grep -E '^Xcode 26(\.|$)' >/dev/null || { echo 'Select Xcode 26 with xcode-select.' >&2; exit 1; }
 # Modified to test the replay practice additions before the device build.
 bash Scripts/test-royale.sh
 python3 Scripts/test-bootstrap.py
 python3 Scripts/bootstrap.py
+# Adapt deployment declarations in this disposable CI checkout only.
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  sed -i '' 's/"27.0"/"26.0"/g' project.yml Runtime/Package.swift
+  sed -i '' 's/swift-tools-version: 6.4/swift-tools-version: 6.2/;s/\.iOS(\.v27)/.iOS(.v26)/' .build/devicehub/Packages/DeviceHubKit/Package.swift
+fi
 export RUSTUP_TOOLCHAIN=1.95.0
 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
 rustup target add --toolchain "$RUSTUP_TOOLCHAIN" aarch64-apple-ios aarch64-apple-ios-sim

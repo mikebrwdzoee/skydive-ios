@@ -2,7 +2,7 @@ name: Validate cell-use
 on:
   workflow_dispatch:
   push:
-    branches: [main, codex/skydive-practice]
+    branches: [main, codex/skydive-intel]
     paths:
       - Runtime/**
       - Examples/**
@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     container: swift:6.4.0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Install bootstrap test tools
         run: apt-get update -qq && apt-get install -y --no-install-recommends python3 git
       - run: swift test
@@ -34,11 +34,11 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && github.repository == 'mikebrwdzoee/skydive-ios' &&
-       github.ref == 'refs/heads/codex/skydive-practice')
+       github.ref == 'refs/heads/codex/skydive-intel')
     timeout-minutes: 60
-    runs-on: xcode-27
+    runs-on: macos-26-intel
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Prepare build tools
         run: |
           command -v xcodegen >/dev/null || brew install xcodegen
@@ -53,18 +53,18 @@ jobs:
         if: always() && !cancelled() && hashFiles('.build/cell-use-demo-unsigned.ipa') != ''
         run: |
           unzip -tq .build/cell-use-demo-unsigned.ipa
-          cp .build/cell-use-demo-unsigned.ipa .build/Skydive-Practice-unsigned.ipa
+          cp .build/cell-use-demo-unsigned.ipa .build/Skydive-Practice-compat-unsigned.ipa
       - name: Preserve synthetic OCR fixture on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: synthetic-ocr-fixture
           path: '**/ocr-fixture-*.png'
           include-hidden-files: true
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && !cancelled()
         with:
-          name: Skydive-Practice-unsigned
-          path: .build/Skydive-Practice-unsigned.ipa
+          name: Skydive-Practice-compat-unsigned
+          path: .build/Skydive-Practice-compat-unsigned.ipa
           if-no-files-found: error
