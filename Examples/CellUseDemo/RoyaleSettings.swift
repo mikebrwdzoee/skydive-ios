@@ -316,6 +316,7 @@ struct RoyaleSettings: View {
 
     private func readout(_ r: PracticeReading) -> some View {
         VStack(alignment:.leading,spacing:6) {
+            if let frame { Text(PracticeTaps.label(PracticeTaps.surface(frame))).font(.caption.bold()) }
             Text(r.elixir >= 0 ? "Estimated elixir · \(r.elixir)/10" : "Meter unclear · check both ends")
                 .font(.subheadline.bold())
             Text(r.hand.map { $0?.name ?? "?" }.joined(separator:" · ")).font(.callout)

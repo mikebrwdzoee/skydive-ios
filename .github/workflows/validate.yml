@@ -2,7 +2,7 @@ name: Validate cell-use
 on:
   workflow_dispatch:
   push:
-    branches: [main, codex/royale-visual]
+    branches: [main, codex/royale-multi]
     paths:
       - Runtime/**
       - Examples/**
@@ -39,7 +39,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && github.repository == 'mikebrwdzoee/skydive-ios' &&
-       github.ref == 'refs/heads/codex/royale-visual')
+       github.ref == 'refs/heads/codex/royale-multi')
     timeout-minutes: 60
     runs-on: macos-26-intel
     steps:
@@ -65,7 +65,7 @@ jobs:
         if: always() && !cancelled() && hashFiles('.build/cell-use-demo-unsigned.ipa') != ''
         run: |
           unzip -tq .build/cell-use-demo-unsigned.ipa
-          cp .build/cell-use-demo-unsigned.ipa .build/Skydive-Visual-unsigned.ipa
+          cp .build/cell-use-demo-unsigned.ipa .build/Skydive-Multi-unsigned.ipa
       - name: Preserve synthetic OCR fixture on failure
         if: failure()
         uses: actions/upload-artifact@v7
@@ -77,6 +77,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always() && !cancelled()
         with:
-          name: Skydive-Visual-unsigned
-          path: .build/Skydive-Visual-unsigned.ipa
+          name: Skydive-Multi-unsigned
+          path: .build/Skydive-Multi-unsigned.ipa
           if-no-files-found: error

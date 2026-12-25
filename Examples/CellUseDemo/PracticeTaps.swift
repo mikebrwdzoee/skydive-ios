@@ -10,9 +10,11 @@ import DeviceHubMedia
 @MainActor final class PracticeTaps {
     static let anchors: [UInt8] = {
         guard let url = Bundle.main.url(forResource:"ArenaHUD",withExtension:"bin"),
-              let data = try? Data(contentsOf:url), data.count == 432 else { return [] }
+              let data = try? Data(contentsOf:url), data.count >= 432, data.count % 432 == 0 else { return [] }
         return Array(data)
     }()
+    private(set) var diagnostic = "Waiting for a battle"
+    private var profile = -1
     private var end = Date.distantPast
     private var next = Date.distantPast
     private var remaining = 0
@@ -30,18 +32,41 @@ import DeviceHubMedia
         disarm()
         end = Date().addingTimeInterval(30)
         remaining = 3
+        profile = -1
+        diagnostic = "Checking layout"
         spent = nil
         invalid = 0
         next = Date().addingTimeInterval(1)
     }
-    private func surface(_ screen:PreparedScreen) -> Int32 {
+    static func surface(_ screen:PreparedScreen) -> Int32 {
         let p = screen.buffer
         guard CVPixelBufferGetPixelFormatType(p) == kCVPixelFormatType_32BGRA,
               CVPixelBufferLockBaseAddress(p,.readOnly) == kCVReturnSuccess else { return -1 }
         defer { CVPixelBufferUnlockBaseAddress(p,.readOnly) }
         guard let base = CVPixelBufferGetBaseAddress(p)?.assumingMemoryBound(to:UInt8.self) else { return -1 }
-        return royale_surface(base,Int32(CVPixelBufferGetWidth(p)),Int32(CVPixelBufferGetHeight(p)),
-                              Int32(CVPixelBufferGetBytesPerRow(p)),Self.anchors,Int32(Self.anchors.count))
+        let w = Int32(CVPixelBufferGetWidth(p)), h = Int32(CVPixelBufferGetHeight(p))
+        let stride = Int32(CVPixelBufferGetBytesPerRow(p))
+        for i in 0..<(anchors.count / 432) {
+            let result = anchors.withUnsafeBufferPointer { buffer in
+                royale_surface(base,w,h,stride,buffer.baseAddress?.advanced(by:i*432),432)
+            }
+            if result >= 0 { return Int32(i*2) + result }
+        }
+        return -1
+    }
+    static func label(_ code:Int32) -> String {
+        guard code >= 0 else { return anchors.isEmpty ? "Missing profile data" : "Unrecognized layout" }
+        let names = ["Solo","Two kings","Winter","Ice","Pink"]
+        let i = Int(code)/2
+        return (names.indices.contains(i) ? names[i] : "Other") + (i >= 2 ? " · review only" : (code % 2 == 1 ? " · deselect card" : " · ready"))
+    }
+    private func pause(_ reason:String) -> String? {
+        diagnostic = reason
+        previous = .waiting
+        invalid += 1
+        if invalid < 6 { return nil }
+        disarm()
+        return reason + ". Taps off."
     }
     func step(_ model:ProbeModel, coach:RoyaleCoach) async -> String? {
         guard armed else { return nil }
@@ -58,14 +83,15 @@ import DeviceHubMedia
             model.session?.id == device.id && model.inputReady && model.latestFrame?.metadata.orientation == .portrait &&
             (0...0.35).contains(-stamp.timeIntervalSinceNow) && !UserDefaults.standard.bool(forKey:"practice.enabled")
         }
-        guard let frame = model.latestFrame, valid(frame.metadata.receivedAt),
-              let screen = await renderer.prepare(frame.image,time:frame.metadata.receivedAt,compareWith:nil),
-              surface(screen) == 0, let read = deck.read(screen), read.elixir >= 0 else {
-            previous = .waiting
-            invalid += 1
-            if invalid >= 2 { disarm(); return "Arena unclear. Taps off." }
-            return nil
-        }
+        guard let frame = model.latestFrame, valid(frame.metadata.receivedAt) else { return pause("Waiting for fresh frames") }
+        guard let screen = await renderer.prepare(frame.image,time:frame.metadata.receivedAt,compareWith:nil) else { return pause("Frame processing failed") }
+        let code = Self.surface(screen)
+        diagnostic = Self.label(code)
+        guard code >= 0 && code < 4 else { return pause(diagnostic) }
+        if code % 2 == 1 { previous = .waiting; return nil }
+        if profile != Int(code) { previous = .waiting; profile = Int(code) }
+        guard let read = deck.read(screen), read.elixir >= 0 else { return pause("Elixir meter unclear") }
+        if cue.slot == 0 { diagnostic += " · waiting for playable card" }
         invalid = 0
         if let spent {
             guard !read.hand.contains(where:{ $0?.id == spent }) else {
@@ -97,10 +123,13 @@ import DeviceHubMedia
                       after.image.width == w, after.image.height == h else { break }
                 guard after.metadata.receivedAt > sent.addingTimeInterval(0.08) else { continue }
                 guard let check = await renderer.prepare(after.image,time:after.metadata.receivedAt,compareWith:nil) else { break }
-                let phase = surface(check)
-                if phase == 0 { continue }
-                guard phase == 1, let current = deck.read(check), current.elixir >= card.cost,
-                      current.hand[cue.slot-1]?.id == card.id else { break }
+                let phase = Self.surface(check)
+                if phase == code { continue }
+                guard phase == code + 1 else { break }
+                var lifted = deck
+                lifted.points[cue.slot-1].y -= 20.0/1536.0
+                guard let current = deck.read(check), current.elixir >= card.cost,
+                      current.hand[cue.slot-1]?.id == card.id || lifted.read(check)?.hand[cue.slot-1]?.id == card.id else { break }
                 try await tap(cue.x,cue.y,after.metadata.receivedAt)
                 remaining -= 1
                 previous = .waiting

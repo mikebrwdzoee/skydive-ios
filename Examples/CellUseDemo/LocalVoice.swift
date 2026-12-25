@@ -65,6 +65,7 @@ private actor ScreenReader {
     var allowTaps = false {
         didSet { if !allowTaps { taps.disarm() } }
     }
+    private(set) var arenaStatus = ""
     private let taps = PracticeTaps()
     private let island = ArenaIsland()
     private let speaker = AVSpeechSynthesizer()
@@ -217,7 +218,9 @@ private actor ScreenReader {
                 nextScan = Date().addingTimeInterval(0.4)
                 let tip = await coach.scan(model,announce:heard.isEmpty)
                 if taps.armed && heard.isEmpty {
-                    if let result = await taps.step(model,coach:coach) {
+                    let actionReport = await taps.step(model,coach:coach)
+                    arenaStatus = actionReport ?? taps.diagnostic
+                    if let result = actionReport {
                         callout = result
                         break
                     }
@@ -320,6 +323,7 @@ struct LocalVoicePanel: View {
                     Section("Private practice only") {
                         Toggle("Allow automatic taps",isOn:Binding(get:{voice.allowTaps},set:{voice.allowTaps = $0}))
                             .disabled(!voice.running || locked)
+                        if !voice.arenaStatus.isEmpty { Text(voice.arenaStatus).font(.footnote.bold()) }
                         if locked { Text("View-only is enabled in Clash Royale practice settings.") }
                         Text("Only for supervised practice. In the arena say Phone auto for up to three plays in 30 seconds. Say Phone cancel to disarm. Return here before switching apps. Screen matching cannot distinguish a full-screen replay or confirm the active app.")
                     }

@@ -191,7 +191,7 @@ int royale_surface(const uint8_t *p,int w,int h,int s,const uint8_t *anchors,int
            royale_match(patch,anchors+k*ROYALE_FEATURE_COUNT,1)!=0) return -1;
     }
     int peak=0;
-    for(int y=715*h/1536;y<=726*h/1536;y++){
+    for(int y=710*h/1536;y<=757*h/1536;y++){
         int hits=0;
         for(int x=35;x<675;x+=10) {
             const uint8_t *q=p+y*s+4*(x*w/709);
