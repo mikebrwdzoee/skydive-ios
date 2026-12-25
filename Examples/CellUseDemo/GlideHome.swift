@@ -142,7 +142,7 @@ struct GlideHome: View {
         }
     }
 
-    var body: some View {
+    private var homeContent: some View {
         GeometryReader { geo in
             let compact = geo.size.height < 690 || textSize >= .xxLarge
             let content = VStack(spacing:0) {
@@ -277,6 +277,11 @@ struct GlideHome: View {
         .onChange(of:account.signedIn) { _, signedIn in
             if !signedIn { inbox.presented = false; inbox.clear() }
         }
+    }
+
+    private var panels: some View {
+        homeContent
+        .sheet(isPresented:$localPanel) { LocalVoicePanel(model:model,voice:localVoice) }
         .sheet(isPresented:$inbox.presented) { ReplyHistory(live:live,inbox:inbox) }
         .sheet(isPresented:$showReply) {
             NavigationStack {
@@ -286,7 +291,6 @@ struct GlideHome: View {
                 }.navigationTitle("Skydive").navigationBarTitleDisplayMode(.inline)
                     .toolbar { Button("Done") { showReply = false } }
                     .safeAreaInset(edge:.bottom) {
-        .sheet(isPresented:$localPanel) { LocalVoicePanel(model:model,voice:localVoice) }
                         Button("Stop session",role:.destructive) { live.stop() }.padding()
                     }
             }.presentationDetents([.medium,.large])
@@ -311,6 +315,10 @@ struct GlideHome: View {
         }) { browser in
             ApprovalBrowser(url:browser.url).ignoresSafeArea()
         }
+    }
+
+    var body: some View {
+        panels
         .alert("Connect ChatGPT?",isPresented:$authorize) {
             Button("Continue") {
                 problem = ""
