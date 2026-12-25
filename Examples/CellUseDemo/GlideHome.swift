@@ -18,6 +18,8 @@ private struct ApprovalBrowser: UIViewControllerRepresentable {
 
 struct GlideHome: View {
     @State private var model = ProbeModel()
+    @State private var localPanel = false
+    @State private var localVoice = LocalVoice()
     @State private var account = GlideAccount()
     @State private var live = GlideLive()
     @AppStorage("glide.connectedOnce") private var returning = false
@@ -84,7 +86,7 @@ struct GlideHome: View {
 
     private func handleShortcut() {
         guard phase == .active, SkydiveLaunch.shared.consume() else { return }
-        guard !live.active, reconnect == nil, !account.busy, !setup, !authorize,
+        guard !localPanel, !live.active, reconnect == nil, !account.busy, !setup, !authorize,
               !share, !inbox.presented, page == nil else { return }
         if settings {
             settings = false
@@ -243,6 +245,9 @@ struct GlideHome: View {
                     .contentShape(Capsule())
                 }.buttonStyle(.plain).frame(maxWidth:380)
                     .animation(reduceMotion ? nil : .easeInOut(duration:0.24),value:live.active)
+                if !live.active && !account.busy && reconnect == nil {
+                    Button("On-device voice") { localPanel = true }.buttonStyle(.bordered).padding(.top,8)
+                }
                 if !account.busy && !account.signedIn {
                     Button("Sign in with a code instead") { usingCode = true; authorize = true }
                         .font(.subheadline).padding(.top,16)
@@ -281,6 +286,7 @@ struct GlideHome: View {
                 }.navigationTitle("Skydive").navigationBarTitleDisplayMode(.inline)
                     .toolbar { Button("Done") { showReply = false } }
                     .safeAreaInset(edge:.bottom) {
+        .sheet(isPresented:$localPanel) { LocalVoicePanel(model:model,voice:localVoice) }
                         Button("Stop session",role:.destructive) { live.stop() }.padding()
                     }
             }.presentationDetents([.medium,.large])
@@ -331,7 +337,7 @@ struct GlideHome: View {
         .onChange(of:phase) { _, phase in
             if phase == .background { reconnect?.cancel(); live.background(true) }
             if phase == .active { account.restoreIfNeeded(); live.background(false) }
-            model.sceneChanged(isBackground:phase == .background, streamingAudio:live.streaming)
+            model.sceneChanged(isBackground:phase == .background, streamingAudio:live.streaming || localVoice.running)
             if phase == .active { handleShortcut() }
         }
     }
