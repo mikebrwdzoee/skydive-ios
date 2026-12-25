@@ -33,26 +33,36 @@ extension PracticeDeck {
 }
 
 @MainActor final class ArenaIsland {
-    private var activity: Activity<SkydiveAttributes>?
+    private var identifier: String?
     private var last = ArenaCue.waiting
     private var sent = Date.distantPast
     func start() -> Bool {
         var state = SkydiveAttributes.ContentState()
         state.placement = .waiting
-        activity = try? Activity.request(attributes:SkydiveAttributes(),content:ActivityContent(state:state,staleDate:nil),pushType:nil)
-        return activity != nil
+        let activity = try? Activity.request(attributes:SkydiveAttributes(),content:ActivityContent(state:state,staleDate:nil),pushType:nil)
+        identifier = activity?.id
+        last = .waiting
+        return identifier != nil
     }
     func show(_ cue:ArenaCue) async {
-        guard let activity, cue != last || (cue.slot != 0 && -sent.timeIntervalSinceNow > 3) else { return }
+        guard let identifier, cue != last || (cue.slot != 0 && -sent.timeIntervalSinceNow > 3) else { return }
         last = cue
         sent = Date()
         var state = SkydiveAttributes.ContentState()
         state.placement = cue
-        await activity.update(ActivityContent(state:state,staleDate:sent.addingTimeInterval(5)))
+        await Self.publish(identifier,state:state,until:sent.addingTimeInterval(5))
+    }
+    private nonisolated static func publish(_ id:String,state:SkydiveAttributes.ContentState,until:Date) async {
+        guard let activity = Activity<SkydiveAttributes>.activities.first(where:{ $0.id == id }) else { return }
+        await activity.update(ActivityContent(state:state,staleDate:until))
+    }
+    private nonisolated static func close(_ id:String) async {
+        guard let activity = Activity<SkydiveAttributes>.activities.first(where:{ $0.id == id }) else { return }
+        await activity.end(nil,dismissalPolicy:.immediate)
     }
     func finish() {
-        guard let activity else { return }
-        self.activity = nil
-        Task { await activity.end(nil,dismissalPolicy:.immediate) }
+        guard let identifier else { return }
+        self.identifier = nil
+        Task { await Self.close(identifier) }
     }
 }
