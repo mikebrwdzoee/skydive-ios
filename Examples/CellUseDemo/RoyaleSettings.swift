@@ -1,0 +1,295 @@
+import SwiftUI
+import PhotosUI
+import UIKit
+import UniformTypeIdentifiers
+
+struct RoyaleSettings: View {
+    @AppStorage("practice.enabled") private var enabled = false
+    @State private var deck = PracticeDeck.load()
+    @State private var selection: PhotosPickerItem?
+    @State private var movie: PracticeRecording?
+    @State private var scan = false
+    @State private var seeking = false
+    @State private var seekID = UUID()
+    @State private var lastSecond = 0.0
+    @State private var position = 0.0
+    @State private var image: UIImage?
+    @State private var frame: PreparedScreen?
+    @State private var renderer: SkydiveRenderer?
+    @State private var rendererHeight = 0
+    @State private var selected = 0
+    @State private var name = ""
+    @State private var cost = 3
+    @State private var role = 0
+    @State private var drill = false
+    @State private var hit: CGPoint?
+    @State private var aim = PracticeAim()
+    @State private var status = ""
+    private let labels = ["Card 1","Card 2","Card 3","Card 4","Meter left","Meter right"]
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("View-only practice",isOn:$enabled)
+                if enabled {
+                    Toggle("Faster moving frames",isOn:$deck.fast)
+                    Text("Faster sampling can use more battery and data. In a live session, Skydive still shares your screen and microphone with OpenAI. Phone commands are blocked for the whole session.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            } footer: {
+                Text("Use with replays. Review screenshots or recordings here without starting a session. Live tips need two recognized cards, a readable meter and visible reply previews.")
+            }
+            Section("Coaching") {
+                Picker("Focus",selection:$deck.intent) {
+                    ForEach(1...3,id:\.self) { i in Text(PracticeDeck.roles[i]).tag(i) }
+                }
+                Stepper("Keep \(deck.reserve) elixir",value:$deck.reserve,in:0...10)
+            }
+            let reading = frame.flatMap { deck.read($0) }
+            Section("On-device replay review") {
+                PhotosPicker(selection:$selection,matching:.any(of:[.images,.videos])) {
+                    Label("Choose a screenshot or recording",systemImage:"photo.on.rectangle")
+                }
+                Text("Use an uncropped portrait replay from this phone. Pick a marker and tap the center of its card or the corresponding end of the full meter track.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                if !status.isEmpty { Text(status).font(.callout) }
+                if movie != nil { recordingControls }
+                if let image, frame != nil {
+                    Picker("Marker",selection:$selected) {
+                        ForEach(labels.indices,id:\.self) { i in Text(labels[i]).tag(i) }
+                    }
+                    Toggle("Practice tapping this marker",isOn:$drill)
+                    board(image).allowsHitTesting(!scan)
+                    if scan { Text("Pause to calibrate or save a card.").font(.caption) } else if drill {
+                        if let hit {
+                            Text(errorText(hit,image)).monospacedDigit().font(.caption)
+                            if aim.count > 0 {
+                                Text(String(format:"%d taps · %.1f px average error · %.1f px best",aim.count,aim.mean,aim.best))
+                                    .font(.caption).monospacedDigit()
+                            }
+                            Button("Restart drill") { hit = nil; aim = PracticeAim() }
+                        }
+                        else { Text("Aim at the blue marker. Your tap stays on this image.").font(.caption) }
+                    } else {
+                        nudges(image)
+                    }
+                    if let reading {
+                        readout(reading)
+                    }
+                    if !scan && !drill {
+                        Button("Reset markers") { deck.points = PracticeDeck().points; hit = nil }
+                    }
+                }
+            }
+            if selected < 4, !drill, !scan, let reading {
+                Section("Teach card \(selected+1)") {
+                    TextField("Card name",text:$name)
+                    Stepper("Cost \(cost)",value:$cost,in:1...10)
+                    Picker("Role",selection:$role) {
+                        ForEach(0...3,id:\.self) { i in Text(PracticeDeck.roles[i]).tag(i) }
+                    }
+                    let feature = reading.features[selected]
+                    if feature.isEmpty { Text("No clear portrait here. Move the marker.").font(.caption) }
+                    Button("Save card") { learn(feature) }
+                        .disabled(feature.isEmpty || cleanName.isEmpty || (deck.cards.count == 8 && existing == nil))
+                }
+            }
+            Section {
+                ForEach(deck.cards) { card in
+                    HStack {
+                        Text(card.name)
+                        Spacer()
+                        Text("\(PracticeDeck.roles[card.role]) · \(card.cost)").foregroundStyle(.secondary)
+                    }
+                }.onDelete { deck.cards.remove(atOffsets:$0) }
+            } header: { Text("Deck · \(deck.cards.count)/8") }
+              footer: { Text("Save each portrait once. Reuse the same name to update it, or swipe to delete. The app keeps color samples and labels on this phone. It doesn’t save the imported image.") }
+        }
+        .navigationTitle("Clash Royale practice")
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of:deck) { _, value in value.save() }
+        .onChange(of:selected) { _, _ in aim = PracticeAim(); hit = nil; name = ""; status = "" }
+        .onChange(of:drill) { _, _ in aim = PracticeAim(); hit = nil }
+        .task(id:selection) { await loadMedia() }
+        .task(id:seekID) { await reviewMovie() }
+        .onDisappear { scan = false; seeking = false; movie = nil; renderer = nil; seekID = UUID() }
+    }
+
+    private var cleanName: String { String(name.trimmingCharacters(in:.whitespacesAndNewlines).prefix(24)) }
+    private var existing: Int? { deck.cards.firstIndex { $0.name.caseInsensitiveCompare(cleanName) == .orderedSame } }
+
+    private func learn(_ feature: [UInt8]) {
+        let card = PracticeCard(name:cleanName,cost:cost,role:role,feature:feature)
+        if let index = existing { deck.cards[index] = card }
+        else if deck.cards.count < 8 { deck.cards.append(card) }
+        status = "Saved \(card.name)."
+        name = ""
+    }
+
+    private var recordingControls: some View {
+        VStack(alignment:.leading,spacing:8) {
+            HStack {
+                Button(scan ? "Pause" : "Scan replay") {
+                    if !scan && position >= lastSecond { position = 0 }
+                    scan.toggle()
+                    seekID = UUID()
+                }.buttonStyle(.bordered)
+                Spacer()
+                Text(String(format:"%.1f / %.1f s",position,lastSecond)).monospacedDigit()
+            }
+            Slider(value:$position,in:0...lastSecond,onEditingChanged:{ editing in
+                scan = false
+                seeking = editing
+                if editing { frame = nil }
+                seekID = UUID()
+            }).disabled(scan)
+            HStack {
+                Button("−0.5 s") { move(-0.5) }.disabled(position <= 0)
+                Spacer()
+                Button("+0.5 s") { move(0.5) }.disabled(position >= lastSecond)
+            }.buttonStyle(.borderless).disabled(scan)
+            Text("This samples the recording every half second. A temporary copy stays on this device during review.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func move(_ delta: Double) {
+        image = nil; frame = nil
+        position = min(lastSecond,max(0,position+delta))
+        seekID = UUID()
+    }
+
+    private func reviewMovie() async {
+        guard let movie, !seeking else { return }
+        let request = seekID
+        let enabled = scan
+        status = ""
+        aim = PracticeAim(); hit = nil
+        do {
+            try await movie.review(from:position,through:lastSecond,advance:enabled) { source, second in
+                try Task.checkCancellation()
+                guard request == seekID else { throw CancellationError() }
+                let rendered = await prepare(source)
+                try Task.checkCancellation()
+                guard request == seekID else { throw CancellationError() }
+                guard let rendered else { throw CocoaError(.fileReadCorruptFile) }
+                image = UIImage(cgImage:source)
+                frame = rendered
+                position = second
+            }
+        } catch {
+            guard !Task.isCancelled, request == seekID else { return }
+            image = nil; frame = nil
+            status = "Can’t read this frame. Try a different time in a portrait recording."
+        }
+        if !Task.isCancelled && request == seekID { scan = false }
+    }
+
+    private func prepare(_ source: CGImage) async -> PreparedScreen? {
+        let height = 2 * Int((360 * Double(source.height) / Double(source.width)).rounded())
+        if rendererHeight != height || renderer == nil {
+            renderer = SkydiveRenderer(width:720,height:height)
+            rendererHeight = height
+        }
+        return await renderer?.prepare(source,time:Date(),compareWith:nil)
+    }
+
+    private func loadMedia() async {
+        guard let selection else { return }
+        aim = PracticeAim(); hit = nil; frame = nil; image = nil; name = ""; status = "Reading image…"
+        scan = false; seeking = false; movie = nil; seekID = UUID()
+        if selection.supportedContentTypes.contains(where:{ $0.conforms(to:.movie) }) {
+            status = "Opening recording…"
+            do {
+                guard let recording = try await selection.loadTransferable(type:PracticeRecording.self)
+                else { throw CocoaError(.fileReadCorruptFile) }
+                let duration = try await recording.duration()
+                try Task.checkCancellation()
+                lastSecond = duration - 0.1
+                position = 0
+                movie = recording
+                seekID = UUID()
+            } catch {
+                if !Task.isCancelled { status = "Choose a readable portrait video at least half a second long." }
+            }
+            return
+        }
+        guard let bytes = try? await selection.loadTransferable(type:Data.self),
+              let photo = UIImage(data:bytes), photo.imageOrientation == .up,
+              let source = photo.cgImage, source.width >= 320, source.width <= 4096,
+              source.height > source.width, source.height <= 3 * source.width else {
+            if !Task.isCancelled { status = "Choose an upright portrait screenshot." }
+            return
+        }
+        let prepared = await prepare(source)
+        guard !Task.isCancelled else { return }
+        frame = prepared
+        image = photo
+        status = prepared == nil ? "Couldn’t prepare the image." : ""
+    }
+
+    private func board(_ photo: UIImage) -> some View {
+        Image(uiImage:photo).resizable().scaledToFit().overlay {
+            GeometryReader { geo in
+                ZStack(alignment:.topLeading) {
+                    Color.clear
+                    ForEach(0..<6,id:\.self) { i in
+                        let point = deck.points[i]
+                        Circle().stroke(i == selected ? Color.cyan : Color.white,lineWidth:i == selected ? 3 : 1)
+                            .frame(width:18,height:18).shadow(radius:2)
+                            .position(x:point.x*geo.size.width,y:point.y*geo.size.height)
+                    }
+                    if let hit {
+                        Circle().fill(Color.orange).frame(width:7,height:7)
+                            .position(x:hit.x*geo.size.width,y:hit.y*geo.size.height)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture(coordinateSpace:.local) { p in
+                    guard geo.size.width > 0, geo.size.height > 0 else { return }
+                    let target = CGPoint(x:min(1,max(0,p.x/geo.size.width)),y:min(1,max(0,p.y/geo.size.height)))
+                    if drill {
+                        hit = target
+                        let pixels = CGSize(width:photo.size.width*photo.scale,height:photo.size.height*photo.scale)
+                        aim.record(target,target:deck.points[selected],pixels:pixels)
+                    } else { deck.points[selected] = target }
+                }
+            }
+        }
+    }
+
+    private func errorText(_ tap: CGPoint, _ photo: UIImage) -> String {
+        let p = deck.points[selected]
+        let x = Int(((tap.x-p.x)*photo.size.width*photo.scale).rounded())
+        let y = Int(((tap.y-p.y)*photo.size.height*photo.scale).rounded())
+        return "Offset in pixels   X \(x)   Y \(y)   (+ right, + down)"
+    }
+
+    private func nudges(_ photo: UIImage) -> some View {
+        HStack {
+            Text("1 px").font(.caption)
+            Spacer()
+            ForEach(0..<4,id:\.self) { i in
+                Button {
+                    var p = deck.points[selected]
+                    let delta: CGFloat = i.isMultiple(of:2) ? -1 : 1
+                    if i < 2 { p.x = min(1,max(0,p.x + delta/(photo.size.width*photo.scale))) }
+                    else { p.y = min(1,max(0,p.y + delta/(photo.size.height*photo.scale))) }
+                    deck.points[selected] = p
+                } label: {
+                    Image(systemName:["arrow.left","arrow.right","arrow.up","arrow.down"][i])
+                        .frame(minWidth:38,minHeight:40)
+                }.buttonStyle(.borderless)
+            }
+        }
+    }
+
+    private func readout(_ r: PracticeReading) -> some View {
+        VStack(alignment:.leading,spacing:6) {
+            Text(r.elixir >= 0 ? "Estimated elixir · \(r.elixir)/10" : "Meter unclear · check both ends")
+                .font(.subheadline.bold())
+            Text(r.hand.map { $0?.name ?? "?" }.joined(separator:" · ")).font(.callout)
+            if let tip = r.tip { Text(tip).foregroundStyle(.tint) }
+        }
+    }
+}

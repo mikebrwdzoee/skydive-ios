@@ -1,3 +1,4 @@
+// Modified for optional view-only replay practice.
 import SwiftUI
 import SafariServices
 import UniformTypeIdentifiers
@@ -23,6 +24,7 @@ struct GlideHome: View {
     @State private var reconnect: Task<Void,Never>?
     private var canStart: Bool { returning || model.phoneReady }
     @State private var login: Task<Void,Never>?
+    @AppStorage("practice.enabled") private var practiceEnabled = false
     @State private var settings = false
     @State private var setup = false
     @State private var authorize = false
@@ -157,6 +159,10 @@ struct GlideHome: View {
                         }.accessibilityLabel("Settings")
                         .padding(.top,14).disabled(live.active || account.busy || reconnect != nil)
                     }
+                if practiceEnabled {
+                    Label("Replay practice · View only",systemImage:"eye")
+                        .font(.caption.bold()).foregroundStyle(.secondary).padding(.top,6)
+                }
                 Spacer(minLength:compact ? 12 : 30)
                 let d = min(orbSize,geo.size.width*0.46,geo.size.height*(compact ? 0.15 : 0.25))
                 SkydiveBloom(size:d,listening:live.streaming,
@@ -366,6 +372,11 @@ private struct SkydiveSettings: View {
         NavigationStack {
             Form {
                 Section {
+                    NavigationLink {
+                        RoyaleSettings()
+                    } label: {
+                        Label("Clash Royale practice",systemImage:"scope")
+                    }
                     Button { destination = .phone } label: {
                         Label("Phone control",systemImage:"iphone")
                     }

@@ -1,3 +1,4 @@
+// Modified for optional view-only replay practice.
 import CoreGraphics
 import CoreVideo
 import Foundation
@@ -8,8 +9,8 @@ struct ScreenPacing {
     private var lastAttempt = Date.distantPast
     private var unchanged = 0
 
-    mutating func shouldRender(_ stamp: Date, urgent: Bool) -> Bool {
-        let interval = urgent ? 0.05 : (unchanged >= 3 ? 0.32 : 0.125)
+    mutating func shouldRender(_ stamp: Date, urgent: Bool, fast: Bool = false) -> Bool {
+        let interval = urgent ? 0.05 : (unchanged >= 3 ? 0.32 : (fast ? 0.08 : 0.125))
         guard stamp.timeIntervalSince(lastAttempt) >= interval else { return false }
         lastAttempt = stamp
         return true

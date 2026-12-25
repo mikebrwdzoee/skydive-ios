@@ -11,6 +11,8 @@ done
 # Drain all output: grep -q can close the pipe before xcodebuild writes its
 # build-number line, which makes xcodebuild crash under pipefail.
 xcodebuild -version | grep -E '^Xcode 27(\.|$)' >/dev/null || { echo 'Select Xcode 27 with xcode-select.' >&2; exit 1; }
+# Modified to test the replay practice additions before the device build.
+bash Scripts/test-royale.sh
 python3 Scripts/test-bootstrap.py
 python3 Scripts/bootstrap.py
 export RUSTUP_TOOLCHAIN=1.95.0

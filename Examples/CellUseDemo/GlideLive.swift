@@ -1,3 +1,4 @@
+// Modified for optional view-only replay practice.
 import AVFoundation
 import UIKit
 import UserNotifications
@@ -179,6 +180,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     private var originalSize = CGSize.zero
     @ObservationIgnored private let launcher = PairedLauncher()
     private var failedLaunches = Set<QuickLaunch>()
+    @ObservationIgnored private var practice: PracticeDeck?
     private var leftApp = false
     private var shareAfter = Date.distantFuture
 
@@ -446,6 +448,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
               let frame = model.latestFrame, frame.image.height > frame.image.width else {
             message = "Connect your iPhone in portrait first."; return
         }
+        // Snapshot the mode for the entire call, including app switches.
+        practice = UserDefaults.standard.bool(forKey:"practice.enabled") ? PracticeDeck.load() : nil
         active = true; message = "Connecting…"; device = session
         frameModel = model
         origin = ProcessInfo.processInfo.systemUptime
@@ -527,7 +531,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         try await pc.setLocalDescription(offer)
         for _ in 0..<150 where pc.iceGatheringState != .complete { try await Task.sleep(for:.milliseconds(20)) }
         try Task.checkCancellation()
-        let answer = try await account.answer(pc.localDescription?.sdp ?? offer.sdp,width:cursor.width,height:cursor.height,pairedLaunchAvailable:skydive_launch_available())
+        let answer = try await account.answer(pc.localDescription?.sdp ?? offer.sdp,width:cursor.width,height:cursor.height,pairedLaunchAvailable:practice == nil && skydive_launch_available())
         try Task.checkCancellation()
         try await pc.setRemoteDescription(RTCSessionDescription(type:.answer,sdp:answer))
         for _ in 0..<750 where data.readyState != .open { try await Task.sleep(for:.milliseconds(20)) }
@@ -557,6 +561,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         pump = Task {
             var processed = Date.distantPast
             var pacing = ScreenPacing()
+            var coach = PracticeCoach()
             var wait = ControlWait()
             for await _ in signals {
                 guard !Task.isCancelled else { return }
@@ -603,7 +608,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     let prior = model.previousFrameTime
                     guard !scrollInFlight, feedback.canSample(previous:prior,frame:stamp) else { continue }
                     let urgent = feedback.pending != nil || touching || frameTime <= max(lastAction,shareAfter)
-                    guard pacing.shouldRender(stamp,urgent:urgent) else { continue }
+                    let fast = leftApp && practice?.fast == true
+                    guard pacing.shouldRender(stamp,urgent:urgent,fast:fast) else { continue }
                     let started = ProcessInfo.processInfo.systemUptime
                     let before = transition
                     // Always submit the first new frame after input, during a drag,
@@ -644,6 +650,11 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     frameTime = stamp
                     frameGate.signal()
                     diagnostics.frame(age:-frameTime.timeIntervalSinceNow)
+                    if let practice, leftApp, !checking, practice.cards.count >= 2,
+                       !UserDefaults.standard.bool(forKey:"replies.private"),
+                       let hint = coach.observe(result,at:stamp,boundary:before,deck:practice) {
+                        display(SessionNote(.progress,hint,practice:true))
+                    }
                 }
             }
         }
@@ -773,7 +784,16 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             let kind = body["type"] as? String
             if kind != "computer.ink" { flushReply() }
             let began = ProcessInfo.processInfo.systemUptime
-            let launch = QuickLaunch.parse(body)
+            // Only allow screen inspection, timing and feedback. Reject unknown
+            // commands before *any* launch, touch, typing or navigation decoder.
+            if practice != nil && !PracticeDeck.permits(kind) {
+                let blocked: [String:Any] = ["command_id":id,"status":"failed","code":"execution_failed",
+                    "timestamp":Int((ProcessInfo.processInfo.systemUptime-origin)*1e6)]
+                receipts[id] = blocked
+                results.append(blocked)
+                continue
+            }
+            let launch = practice == nil ? QuickLaunch.parse(body) : nil
             let actionKind: GlideReport.Kind
             if let launch { actionKind = launch == .routine ? .shortcut : .launch }
             else { actionKind = GlideCursor.requestsHome(body) ? .home : .init(command:kind) }
@@ -852,6 +872,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     try await Task.sleep(for:.seconds(min(2,max(0,seconds))))
                 } else if kind == "computer.inspect" {
                     // Frames are sent continuously by the capture task.
+                } else if practice != nil {
+                    throw GlideError("Replay practice is view only.")
                 } else if let events = try cursor.contact(body) {
                     issue = checking ? .safetyCheck : .inputUnavailable
                     guard !checking, leftApp, model.backgrounded, let device, model.inputReady,

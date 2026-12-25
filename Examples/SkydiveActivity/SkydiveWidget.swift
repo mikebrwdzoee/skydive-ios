@@ -1,3 +1,4 @@
+// Modified for optional view-only replay practice.
 import ActivityKit
 import SwiftUI
 import WidgetKit
@@ -31,13 +32,13 @@ private struct Badge: View {
                 VStack(alignment:.leading,spacing:3) {
                     HStack(spacing:6) {
                         Text("Skydive").font(.headline)
-                        if let note = context.state.feedbackNote, note.needsAlert {
+                        if let note = context.state.feedbackNote, note.needsAlert || note.practiceTip {
                             Text(context.state.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         }
                     }
                     if let issue = context.state.issue {
                         Text(issue.title).font(.subheadline).foregroundStyle(.secondary)
-                    } else if let note = context.state.feedbackNote, note.needsAlert {
+                    } else if let note = context.state.feedbackNote, note.needsAlert || note.practiceTip {
                         Text(verbatim:note.text).font(.subheadline).lineLimit(3).privacySensitive()
                     } else {
                         Text(context.state.sharingActive ? "Sharing screen and microphone" : context.state.title)
@@ -76,7 +77,7 @@ private struct Badge: View {
                 if context.state.issue != nil {
                     Image(systemName:"exclamationmark.circle").foregroundStyle(.orange)
                         .accessibilityLabel(context.state.title)
-                } else if let note = context.state.feedbackNote, note.needsAlert {
+                } else if let note = context.state.feedbackNote, note.needsAlert || note.practiceTip {
                     HStack(spacing:3) {
                         if note.kind == .done {
                             Image(systemName:"checkmark.circle.fill")
@@ -99,7 +100,7 @@ private struct Badge: View {
                     Image(systemName:"pause.fill").font(.caption2).foregroundStyle(.secondary)
                 }
             } minimal: {
-                if let note = context.state.feedbackNote, note.needsAlert {
+                if let note = context.state.feedbackNote, note.needsAlert || note.practiceTip {
                     let symbol = note.kind == .done ? "checkmark.circle.fill"
                         : (note.kind == .help ? "exclamationmark.circle.fill" : "bubble.left.fill")
                     let tint: Color = note.kind == .done ? .green

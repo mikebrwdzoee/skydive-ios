@@ -1,0 +1,141 @@
+#include "RoyaleVision.h"
+#include <stdlib.h>
+#include <math.h>
+
+static bool valid(const uint8_t *p, int w, int h, int s) {
+    return p && w>=120 && w<=8192 && h>=w && h<=16384 && s>=4*w && s<=131072;
+}
+
+// Average small patches inside the portrait, away from elixir badges and labels.
+bool royale_sample(const uint8_t *p,int w,int h,int s,double x,double y,double span,uint8_t *out) {
+    if (!valid(p,w,h,s) || !out || !(span>=0.04 && span<=0.2) ||
+        !(x>=span*0.5 && x<=1-span*0.5 && y>=0.64*span && y<=1-0.64*span)) return false;
+    int lo=765,hi=0;
+    for (int j=0;j<8;j++) for (int i=0;i<6;i++) {
+        int u=(int)(x*w+(i-2.5)*span*w/6), v=(int)(y*h+(j-3.5)*span*w/6);
+        int d=(int)(span*w/22);
+        if (u-d<0 || u+d>=w || v-d<0 || v+d>=h) return false;
+        int brightness=0;
+        for (int c=0;c<3;c++) {
+            int total=0;
+            for (int dy=-1;dy<=1;dy++) for (int dx=-1;dx<=1;dx++)
+                total+=p[(v+dy*d)*s+4*(u+dx*d)+c];
+            int a=total/9;
+            *out++=(uint8_t)a;
+            brightness+=a;
+        }
+        if (brightness<lo) lo=brightness;
+        if (brightness>hi) hi=brightness;
+    }
+    return hi-lo>=72;
+}
+
+// Score texture after compensating for some of the darkening caused by dimmed cards.
+// Penalize large exposure changes. An unrelated or uniform portrait still fails.
+static int distance(const uint8_t *a,const uint8_t *b) {
+    const int n=ROYALE_FEATURE_COUNT;
+    int ma=0, mb=0, da=0, db=0;
+    for (int i=0;i<n;i++) { ma+=a[i]; mb+=b[i]; }
+    ma/=n; mb/=n;
+    for (int i=0;i<n;i++) { da+=abs(a[i]-ma); db+=abs(b[i]-mb); }
+    if (da<6*n || db<6*n) return 1000000;
+    int gain=256*da/db;
+    if (gain<144) gain=144;
+    if (gain>400) gain=400;
+    int error=0;
+    for (int i=0;i<n;i++) error+=abs((a[i]-ma)-(b[i]-mb)*gain/256);
+    return error+n*abs(ma-mb)/5+n*abs(256-gain)/48;
+}
+
+static int winner(const int *scores,int count) {
+    const int n=ROYALE_FEATURE_COUNT;
+    int best=1000000,second=best,idx=-1;
+    for (int k=0;k<count;k++) {
+        int error=scores[k];
+        if (error<best) { second=best; best=error; idx=k; }
+        else if(error<second) second=error;
+    }
+    return best<23*n && second-best>4*n ? idx : -1;
+}
+
+int royale_match(const uint8_t *a,const uint8_t *bank,int count) {
+    if (!a || !bank || count<1 || count>8) return -1;
+    int scores[8];
+    for (int i=0;i<count;i++) scores[i]=distance(a,bank+ROYALE_FEATURE_COUNT*i);
+    return winner(scores,count);
+}
+
+// Accept the center immediately for a strong, unique match. Otherwise compare
+// nearby crops. Competing references are compared across all offsets together.
+int royale_recognize(const uint8_t *p,int w,int h,int stride,double cx,double cy,
+                     const uint8_t *center,const uint8_t *bank,int count) {
+    if (!center || !bank || !valid(p,w,h,stride) || count<1 || count>8) return -1;
+    int scores[8];
+    const int n=ROYALE_FEATURE_COUNT;
+    for (int i=0;i<count;i++) scores[i]=distance(center,bank+n*i);
+    int top=winner(scores,count);
+    if (top>=0 && scores[top]<9*n) return top;
+    for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++) {
+        if (!x && !y) continue;
+        uint8_t sample[ROYALE_FEATURE_COUNT];
+        if (!royale_sample(p,w,h,stride,cx+0.007*x,cy+0.007*y*w/h,0.10,sample)) continue;
+        for (int i=0;i<count;i++) {
+            int candidate=distance(sample,bank+n*i)+n;
+            if (candidate<scores[i]) scores[i]=candidate;
+        }
+    }
+    return winner(scores,count);
+}
+
+// 100 columns with five vertical samples. A few dividers can interrupt a filled bar.
+static int meter_strip(const uint8_t *p,int w,int h,int s,double l,double r,double y) {
+    if (!valid(p,w,h,s) || !(l>=0 && r<=1 && r-l>=0.25 && y>0.5 && y<0.995)) return -1;
+    int mid=(int)(y*h), d=w/600+1, end=0,gap=0,outside=0;
+    if (mid-2*d<0 || mid+2*d>=h) return -1;
+    for(int i=0;i<100;i++) {
+        int x=(int)(w*(l+(r-l)*(i+0.5)/100));
+        int hits=0;
+        for(int j=-2;j<=2;j++) {
+            const uint8_t *q=p+(mid+j*d)*s+x*4;
+            hits+=(q[0]>120 && q[2]>120 && q[0]>q[1]+30 && q[2]>q[1]+30);
+        }
+        if (hits>=3) {
+            if (gap>=5) outside++;
+            else {end=i+1;gap=0;}
+        } else gap++;
+    }
+    if(outside>6 || end<5) return -1; // empty and absent bars cannot be distinguished
+    return end/10;
+}
+
+// Check neighboring strips for a slightly misplaced marker, avoiding a guess
+// when two visible regions disagree. Keep the lower adjacent integer at a boundary.
+int royale_meter(const uint8_t *p,int w,int h,int s,double l,double r,double y) {
+    if (!valid(p,w,h,s) || !(y>0.5 && y<0.995)) return -1;
+    double step=(double)(w/200+1)/h;
+    int middle=meter_strip(p,w,h,s,l,r,y);
+    int above=meter_strip(p,w,h,s,l,r,y-step);
+    int below=meter_strip(p,w,h,s,l,r,y+step);
+    if (middle>=0) {
+        if ((above>=0 && abs(above-middle)>1) || (below>=0 && abs(below-middle)>1)) return -1;
+        if (above>=0 && above<middle) middle=above;
+        if (below>=0 && below<middle) middle=below;
+        return middle;
+    }
+    if (above>=0 && below>=0) return above==below ? above : -1;
+    return above>=0 ? above : below;
+}
+
+// Role codes: 0 flexible, 1 defense, 2 pressure, 3 cycle. No phone events.
+int royale_choice(const int32_t *cost,const int32_t *role,int e,int keep,int intent) {
+    if(!cost || !role || e<0 || e>10 || keep<0 || keep>10 || intent<1 || intent>3) return -1;
+    int pick=-1,score=-100;
+    for(int i=0;i<4;i++) {
+        if(cost[i]<1 || cost[i]>10 || cost[i]+keep>e || role[i]<0 || role[i]>3) continue;
+        if(intent==3 && cost[i]>3) continue;
+        if(intent!=3 && role[i]!=intent && role[i]!=0) continue;
+        int value=(role[i]==intent?12:0)-cost[i];
+        if(value>score){pick=i;score=value;}
+    }
+    return pick;
+}

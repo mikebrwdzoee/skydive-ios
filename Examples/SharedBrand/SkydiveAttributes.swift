@@ -1,3 +1,4 @@
+// Modified for optional view-only replay practice.
 import ActivityKit
 
 struct SkydiveAttributes: ActivityAttributes {
@@ -26,7 +27,7 @@ struct SkydiveAttributes: ActivityAttributes {
                 switch note.kind {
                 case .reply: "Reply"
                 case .done: "Done"
-                case .progress: "Working"
+                case .progress: note.practiceTip ? "Replay practice" : "Working"
                 case .help: "Needs help"
                 }
             }

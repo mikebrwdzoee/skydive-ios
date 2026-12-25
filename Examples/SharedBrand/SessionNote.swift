@@ -1,3 +1,4 @@
+// Modified for optional view-only replay practice.
 import Foundation
 
 // Plain text only. Only the bounded preview goes into a Live Activity.
@@ -7,7 +8,11 @@ struct SessionNote: Codable, Hashable, Sendable {
     let kind: Kind
     let text: String
 
-    init?(_ kind: Kind, _ raw: String?) {
+    private let practice: Bool?
+    var practiceTip: Bool { kind == .progress && practice == true }
+
+    init?(_ kind: Kind, _ raw: String?, practice: Bool = false) {
+        self.practice = practice ? true : nil
         guard let raw else { return nil }
         let clean = String(raw.unicodeScalars.filter {
             !CharacterSet.controlCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0)
@@ -32,19 +37,20 @@ struct SessionNote: Codable, Hashable, Sendable {
     }
 
     func islandPreview(hidden: Bool) -> SessionNote {
+        if hidden && practiceTip { return SessionNote(kind,"Working") ?? preview }
         if hidden && needsAlert { return SessionNote(kind,"Message") ?? preview }
         return preview
     }
 
     var islandText: String {
-        if kind == .progress { return "…" }
+        if kind == .progress && !practiceTip { return "…" }
         let line = preview.text
         return line.count > 10 ? String(line.prefix(9)) + "…" : line
     }
 
     var preview: SessionNote {
         let compact = text.split(whereSeparator: { $0.isWhitespace }).joined(separator:" ")
-        return SessionNote(kind,Self.clip(compact,bytes:240)) ?? self
+        return SessionNote(kind,Self.clip(compact,bytes:240),practice:practiceTip) ?? self
     }
 
     func appending(_ fragment: SessionNote) -> SessionNote {

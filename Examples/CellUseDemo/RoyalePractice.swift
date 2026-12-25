@@ -1,0 +1,147 @@
+import CoreVideo
+import Foundation
+
+struct PracticeCard: Codable, Identifiable, Equatable, Sendable {
+    var id = UUID()
+    var name: String
+    var cost: Int
+    var role: Int
+    var feature: [UInt8]
+}
+
+struct PracticeDeck: Codable, Equatable, Sendable {
+    static func permits(_ type: String?) -> Bool {
+        switch type {
+        case "computer.inspect", "computer.wait", "computer.sleep", "computer.ink",
+             "computer.annotations.clear", "computer.confirm", "computer.hangup": return true
+        default: return false
+        }
+    }
+
+    static let key = "practice.deck.v1"
+    static let roles = ["Flexible", "Defense", "Pressure", "Cycle"]
+    var fast = true
+    var reserve = 3
+    var intent = 1
+    var points = [0.30, 0.48, 0.66, 0.84].map { CGPoint(x:$0, y:0.85) }
+        + [CGPoint(x:0.22,y:0.94), CGPoint(x:0.95,y:0.94)]
+    var cards = [PracticeCard]()
+
+    static func load() -> Self {
+        guard let data = UserDefaults.standard.data(forKey:key),
+              let deck = try? JSONDecoder().decode(Self.self,from:data),
+              deck.points.count == 6, deck.cards.count <= 8,
+              deck.points.allSatisfy({ (0...1).contains($0.x) && (0...1).contains($0.y) }),
+              deck.cards.allSatisfy({ $0.feature.count == 144 && (1...10).contains($0.cost) &&
+                  roles.indices.contains($0.role) && !$0.name.isEmpty && $0.name.count <= 24 }),
+              (0...10).contains(deck.reserve), (1...3).contains(deck.intent) else { return Self() }
+        return deck
+    }
+
+    func save() {
+        if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data,forKey:Self.key) }
+    }
+
+    // The screenshot picker and live stream use the same BGRA conversion.
+    // Sample only the four hand positions and one strip across the meter.
+    func read(_ frame: PreparedScreen) -> PracticeReading? {
+        let pixel = frame.buffer
+        guard CVPixelBufferGetPixelFormatType(pixel) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(pixel,.readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(pixel,.readOnly) }
+        guard let data = CVPixelBufferGetBaseAddress(pixel)?.assumingMemoryBound(to:UInt8.self) else { return nil }
+        let w = Int32(CVPixelBufferGetWidth(pixel)), h = Int32(CVPixelBufferGetHeight(pixel))
+        let stride = Int32(CVPixelBufferGetBytesPerRow(pixel))
+        let bank = cards.flatMap(\.feature)
+        var features = [[UInt8]](), hand = [PracticeCard?]()
+        for point in points.prefix(4) {
+            var bytes = [UInt8](repeating:0,count:144)
+            let ok = royale_sample(data,w,h,stride,Double(point.x),Double(point.y),0.10,&bytes)
+            features.append(ok ? bytes : [])
+            // A shifted crop can look flat between details. Try its neighbors
+            // for recognition while keeping a weak center ineligible for teaching.
+            if !ok { bytes = [UInt8](repeating:0,count:144) }
+            let match = Int(royale_recognize(data,w,h,stride,Double(point.x),Double(point.y),
+                                                   bytes,bank,Int32(cards.count)))
+            hand.append(cards.indices.contains(match) ? cards[match] : nil)
+        }
+        // Avoid reporting the same reference twice when portraits are ambiguous.
+        let ids = hand.compactMap { $0?.id }
+        for i in hand.indices {
+            if let id = hand[i]?.id, ids.filter({ $0 == id }).count > 1 { hand[i] = nil }
+        }
+        let a = points[4], b = points[5]
+        let amount = abs(a.y-b.y) < 0.025
+            ? royale_meter(data,w,h,stride,Double(a.x),Double(b.x),Double((a.y+b.y)/2)) : -1
+        let pick = Int(royale_choice(hand.map { Int32($0?.cost ?? 0) },
+                                     hand.map { Int32($0?.role ?? 0) },
+                                     amount,Int32(reserve),Int32(intent)))
+        var tip: String?
+        if amount >= 0 && hand.contains(where:{ $0 != nil }) {
+            if hand.indices.contains(pick), let card = hand[pick] {
+                tip = "♦\(amount) · \(card.name) · \(Self.roles[intent]) · \(Int(amount)-card.cost) left"
+            } else {
+                let candidates = hand.compactMap { $0 }.filter { card in
+                    intent == 3 ? card.cost <= 3 : (card.role == intent || card.role == 0)
+                }
+                if let next = candidates.min(by:{ $0.cost < $1.cost }) {
+                    let target = next.cost + reserve
+                    if target <= 10 {
+                        tip = "♦\(amount) · Wait for \(target) · \(next.name) leaves \(reserve)"
+                    } else {
+                        tip = "♦\(amount) · \(next.name) needs a reserve of \(10-next.cost) or less"
+                    }
+                } else {
+                    tip = "♦\(amount) · Hold · No \(Self.roles[intent].lowercased()) option recognized"
+                }
+            }
+        }
+        return PracticeReading(features:features,hand:hand,elixir:Int(amount),tip:tip)
+    }
+}
+
+struct PracticeReading {
+    let features: [[UInt8]]
+    let hand: [PracticeCard?]
+    let elixir: Int
+    let tip: String?
+}
+
+// Require two fresh, consistent observations. Never queue up old frames.
+struct PracticeCoach {
+    private var sampled = Date.distantPast
+    private var published = Date.distantPast
+    private var previous: String?
+    private var boundary: UUID?
+
+    mutating func observe(_ frame: PreparedScreen, at time: Date, boundary current: UUID,
+                          deck: PracticeDeck) -> String? {
+        guard time.timeIntervalSince(sampled) >= (deck.fast ? 0.2 : 0.4),
+              -time.timeIntervalSinceNow < 0.45 else { return nil }
+        if current != boundary || time.timeIntervalSince(sampled) > 1.2 { previous = nil }
+        boundary = current
+        sampled = time
+        let reading = deck.read(frame)
+        let hint = (reading?.hand.compactMap { $0 }.count ?? 0) >= 2 ? reading?.tip : nil
+        defer { previous = hint }
+        guard let hint, hint == previous, time.timeIntervalSince(published) >= 2 else { return nil }
+        published = time
+        return hint
+    }
+}
+
+// Accumulate only distances for the current marker, never a log of touch positions.
+struct PracticeAim {
+    private(set) var count = 0
+    private(set) var best = Double.infinity
+    private var sum = 0.0
+    var mean: Double { count == 0 ? 0 : sum/Double(count) }
+
+    mutating func record(_ tap: CGPoint, target: CGPoint, pixels: CGSize) {
+        let distance = hypot(Double((tap.x-target.x)*pixels.width),Double((tap.y-target.y)*pixels.height))
+        guard distance.isFinite && pixels.width > 0 && pixels.height > 0 else { return }
+        count += 1
+        sum += distance
+        best = min(best,distance)
+    }
+}
