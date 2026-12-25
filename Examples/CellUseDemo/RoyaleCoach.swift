@@ -1,0 +1,168 @@
+import DeviceHubMedia
+import DeviceHubCore
+import DeviceHubClient
+import Foundation
+import CoreVideo
+import SwiftUI
+
+struct RivalSample: Codable, Equatable, Sendable, Identifiable {
+    var name: String
+    var feature: [UInt8]
+    var id: String { name.lowercased() }
+    static let key = "royale.rivals.v1"
+    static func load() -> [Self] {
+        guard let data = UserDefaults.standard.data(forKey:key),
+              let items = try? JSONDecoder().decode([Self].self,from:data),
+              items.count <= 8, items.allSatisfy({ $0.feature.count == 144 && !$0.name.isEmpty }) else { return [] }
+        return items
+    }
+
+    static func inspect(_ screen:PreparedScreen, samples:[Self], center:CGPoint? = nil) -> (Int,[UInt8]) {
+        let p = screen.buffer
+        guard CVPixelBufferGetPixelFormatType(p) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(p,.readOnly) == kCVReturnSuccess else { return (0,[]) }
+        defer { CVPixelBufferUnlockBaseAddress(p,.readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(p)?.assumingMemoryBound(to:UInt8.self) else { return (0,[]) }
+        let w = Int32(CVPixelBufferGetWidth(p)), h = Int32(CVPixelBufferGetHeight(p))
+        let s = Int32(CVPixelBufferGetBytesPerRow(p))
+        if let center {
+            var feature = [UInt8](repeating:0,count:144)
+            let ok = royale_sample(base,w,h,s,Double(center.x),Double(center.y),0.08,&feature)
+            return (0,ok ? feature : [])
+        }
+        return (Int(royale_arena(base,w,h,s,samples.flatMap(\.feature),Int32(samples.count))),[])
+    }
+}
+
+struct RivalEditor: View {
+    let frame: PreparedScreen?
+    @Binding var point: CGPoint?
+    @State private var samples = RivalSample.load()
+    @State private var name = ""
+    private var clean: String { String(name.trimmingCharacters(in:.whitespacesAndNewlines).prefix(24)) }
+    var body: some View {
+        Section("Enemy examples · \(samples.count)/8") {
+            if let frame {
+                if let point {
+                    Text("Tap the center of an enemy troop just below its red health bar on the image above.")
+                    TextField("Enemy card name",text:$name)
+                    let feature = RivalSample.inspect(frame,samples:[],center:point).1
+                    Button("Save enemy example") {
+                        samples.removeAll { $0.id == clean.lowercased() }
+                        samples.append(RivalSample(name:clean,feature:feature))
+                        self.point = nil
+                        name = ""
+                    }.disabled(feature.isEmpty || clean.isEmpty || (samples.count >= 8 && !samples.contains { $0.id == clean.lowercased() }))
+                    Button("Cancel example") { self.point = nil }
+                } else {
+                    Button("Mark enemy on image") { point = CGPoint(x:0.5,y:0.36) }
+                    let mask = RivalSample.inspect(frame,samples:samples).0
+                    Text(RoyaleCoach.lanes(mask))
+                    ForEach(samples.indices,id:\.self) { i in
+                        if mask & (4 << i) != 0 { Text("Possible " + samples[i].name) }
+                    }
+                }
+            }
+            ForEach(samples) { item in Text(item.name) }.onDelete { samples.remove(atOffsets:$0) }
+            Text("Use upright replay frames. Only trained troop appearances can match. Spells and missed plays make the cycle incomplete. Say Phone enemy followed by a name to log a missed play.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }.onChange(of:samples) { _,items in
+            if let data = try? JSONEncoder().encode(items) { UserDefaults.standard.set(data,forKey:RivalSample.key) }
+        }
+    }
+}
+
+struct RoyaleCoach {
+    let deck = PracticeDeck.load()
+    let samples = RivalSample.load()
+    var recent = [String]()
+    var history = [String]()
+    var summary = "Waiting for a readable elixir meter."
+    var previous = 0
+    var seen = [String:Date]()
+    var lastTime = Date.distantPast
+    var lastTip = ""
+    var lastFrame = Date.distantPast
+    var lastLane = 0
+    var renderer: SkydiveRenderer?
+    var renderHeight = 0
+    var pendingAmount: Int?
+    static func lanes(_ mask:Int) -> String {
+        switch mask & 3 {
+        case 1: return "Possible push left"
+        case 2: return "Possible push right"
+        case 3: return "Possible push both lanes"
+        default: return "No clear push detected"
+        }
+    }
+    var cycle: String {
+        if recent.isEmpty { return "No enemy plays recorded." }
+        return "Estimated last plays, oldest first. " + recent.joined(separator:", ")
+    }
+    mutating func log(_ name:String) -> String {
+        let key = name.lowercased()
+        seen[key] = Date()
+        recent.removeAll { $0.lowercased() == key }
+        recent.append(name)
+        var note = name
+        if recent.count > 4 { note += ". " + recent.removeFirst() + " may be back" }
+        history = Array((history + [name]).suffix(32))
+        return note
+    }
+
+    @MainActor mutating func scan(_ model:ProbeModel) async -> String? {
+        guard model.backgrounded, let f = model.latestFrame, f.metadata.orientation == .portrait,
+              f.metadata.receivedAt > lastFrame, -f.metadata.receivedAt.timeIntervalSinceNow < 1 else { return nil }
+        lastFrame = f.metadata.receivedAt
+        let image = f.image
+        let height = 2 * Int((360 * Double(image.height) / Double(image.width)).rounded())
+        if renderer == nil || renderHeight != height {
+            renderer = SkydiveRenderer(width:720,height:height)
+            renderHeight = height
+        }
+        guard let screen = await renderer?.prepare(image,time:lastFrame,compareWith:nil),
+              let reading = deck.read(screen), reading.elixir >= 0 else {
+            previous = 0
+            pendingAmount = nil
+            summary = "Meter unclear. Check your markers."
+            return nil
+        }
+        let mask = RivalSample.inspect(screen,samples:samples).0
+        let stable = mask & previous
+        previous = mask
+        var enemy = ""
+        for i in samples.indices where stable & (4 << i) != 0 {
+            let name = samples[i].name
+            let key = name.lowercased()
+            let gap = -(seen[key] ?? Date.distantPast).timeIntervalSinceNow
+            seen[key] = Date()
+            if gap > 6 { enemy += " Possible " + log(name) + "." }
+        }
+        let amount = reading.elixir
+        let lanes = stable & 3
+        let defending = lanes != 0
+        let intent = defending ? 1 : (amount >= 8 ? 2 : deck.intent)
+        let reserve = defending ? 0 : deck.reserve
+        let cards = reading.hand
+        let pick = Int(royale_choice(cards.map { Int32($0?.cost ?? 0) },cards.map { Int32($0?.role ?? 0) },
+                                     Int32(amount),Int32(reserve),Int32(intent)))
+        var tip = defending ? Self.lanes(lanes) + ". " : ""
+        if cards.indices.contains(pick), let card = cards[pick] {
+            let focus = PracticeDeck.roles[intent]
+            tip += "\(focus), \(card.name). \(amount-card.cost) left."
+        } else if defending { tip += "Check defense." }
+        else if amount >= 9 { tip = "Near full. Check your hand." }
+        else { tip = "" }
+        summary = "\(amount) elixir. " + tip
+        defer { pendingAmount = amount }
+        let urgent = defending && lastLane != lanes
+        if !defending { lastLane = 0 }
+        if !enemy.isEmpty { return enemy + (urgent ? " " + tip : "") }
+        guard !tip.isEmpty, pendingAmount == amount || urgent,
+              urgent || (-lastTime.timeIntervalSinceNow >= 6 && (tip != lastTip || -lastTime.timeIntervalSinceNow >= 20)) else { return nil }
+        lastTime = Date()
+        lastLane = lanes
+        lastTip = tip
+        return summary
+    }
+}

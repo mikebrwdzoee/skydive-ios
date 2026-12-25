@@ -18,6 +18,8 @@ private struct ApprovalBrowser: UIViewControllerRepresentable {
 
 struct GlideHome: View {
     @State private var model = ProbeModel()
+    @AppStorage("royale.defaultCoach") private var coachMode = true
+    @State private var useCoach = false
     @State private var localPanel = false
     @State private var localVoice = LocalVoice()
     @State private var account = GlideAccount()
@@ -45,6 +47,7 @@ struct GlideHome: View {
     private let ink = Color(red:0.09,green:0.16,blue:0.26)
     private let blue = Color(red:0.14,green:0.35,blue:0.88)
     private var title: String {
+        if coachMode && !live.active && !account.busy && reconnect == nil { return "Royale Coach" }
         if reconnect != nil { return "Getting ready…" }
         if live.connected {
             if let issue = live.issue { return issue.title }
@@ -66,6 +69,7 @@ struct GlideHome: View {
         return canStart ? "Ready to dive?" : "Connect this iPhone"
     }
     private var subtitle: String {
+        if coachMode && !live.active && !account.busy && reconnect == nil { return "View-only local tips. Screen and microphone stay on this iPhone. Set up your deck in Settings first." }
         if reconnect != nil { return "Keep your iPhone upright while Skydive connects." }
         if let issue = live.issue { return issue.hint }
         if live.active { return live.quietInput || live.paused ? live.message : live.note?.text ?? live.message }
@@ -77,6 +81,7 @@ struct GlideHome: View {
         return canStart ? "Starting a session shares your screen and microphone with OpenAI." : "Set up screen sharing and touch control."
     }
     private var actionTitle: String {
+        if coachMode && !live.active && !account.busy && reconnect == nil { return "Start session" }
         if reconnect != nil { return "Cancel" }
         if live.active { return "Stop session" }
         if account.busy { return "Cancel sign-in" }
@@ -98,6 +103,12 @@ struct GlideHome: View {
     }
 
     private func beginSharing() {
+        if coachMode {
+            useCoach = true
+            localPanel = true
+            localVoice.start(model,coaching:true)
+            return
+        }
         if !account.signedIn { usingCode = false; authorize = true }
         else if !canStart { setup = true }
         else if shareConsent { startSession() }
@@ -140,6 +151,16 @@ struct GlideHome: View {
                 }
             }
         }
+    }
+
+    private var modeControls: some View {
+        VStack(spacing:8) {
+            Picker("Session mode",selection:$coachMode) {
+                Text("Royale Coach").tag(true)
+                Text("OpenAI").tag(false)
+            }.pickerStyle(.segmented).frame(maxWidth:360)
+            Button("On-device voice") { useCoach = false; localPanel = true }
+        }.padding(.top,10)
     }
 
     private var homeContent: some View {
@@ -213,7 +234,7 @@ struct GlideHome: View {
                 }
                 if !live.active && !account.busy && reconnect == nil {
                     if !problem.isEmpty { Text(problem).foregroundStyle(.red).padding(.top,16) }
-                    else if !live.message.isEmpty && account.signedIn {
+                    else if !coachMode && !live.message.isEmpty && account.signedIn {
                         Text(live.message).font(.subheadline).foregroundStyle(.secondary).padding(.top,14)
                     }
                 }
@@ -246,16 +267,16 @@ struct GlideHome: View {
                 }.buttonStyle(.plain).frame(maxWidth:380)
                     .animation(reduceMotion ? nil : .easeInOut(duration:0.24),value:live.active)
                 if !live.active && !account.busy && reconnect == nil {
-                    Button("On-device voice") { localPanel = true }.buttonStyle(.bordered).padding(.top,8)
+                    modeControls
                 }
-                if !account.busy && !account.signedIn {
+                if !coachMode && !account.busy && !account.signedIn {
                     Button("Sign in with a code instead") { usingCode = true; authorize = true }
                         .font(.subheadline).padding(.top,16)
                 }
                 if live.streaming {
                     Label("Sharing screen and microphone with OpenAI",systemImage:"dot.radiowaves.left.and.right")
                         .font(.footnote).foregroundStyle(ink.opacity(0.75)).padding(.top,18)
-                } else if !live.active && account.signedIn && canStart && reconnect == nil {
+                } else if !coachMode && !live.active && account.signedIn && canStart && reconnect == nil {
                     Text("Pause or stop anytime").font(.footnote).foregroundStyle(ink.opacity(0.67))
                         .padding(.top,18)
                 }
@@ -281,7 +302,7 @@ struct GlideHome: View {
 
     private var panels: some View {
         homeContent
-        .sheet(isPresented:$localPanel) { LocalVoicePanel(model:model,voice:localVoice) }
+        .sheet(isPresented:$localPanel) { LocalVoicePanel(model:model,voice:localVoice,coaching:useCoach) }
         .sheet(isPresented:$inbox.presented) { ReplyHistory(live:live,inbox:inbox) }
         .sheet(isPresented:$showReply) {
             NavigationStack {

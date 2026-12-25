@@ -12,3 +12,6 @@ int royale_meter(const uint8_t *pixels, int width, int height, int stride,
                  double left, double right, double y);
 int royale_choice(const int32_t *costs, const int32_t *roles,
                   int elixir, int reserve, int intent);
+// Bits 0 and 1 indicate possible threats below the river. Bits 2...9
+// indicate known enemy samples near upper arena health bars.
+int royale_arena(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count);

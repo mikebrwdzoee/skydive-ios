@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 struct RoyaleSettings: View {
     @AppStorage("practice.enabled") private var enabled = false
+    @State private var rivalPoint: CGPoint?
     @State private var deck = PracticeDeck.load()
     @State private var selection: PhotosPickerItem?
     @State private var movie: PracticeRecording?
@@ -30,14 +31,14 @@ struct RoyaleSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("View-only practice",isOn:$enabled)
+                Toggle("View-only for other modes",isOn:$enabled)
                 if enabled {
                     Toggle("Faster moving frames",isOn:$deck.fast)
                     Text("Faster sampling can use more battery and data. In a live session, Skydive still shares your screen and microphone with OpenAI. Phone commands are blocked for the whole session.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             } footer: {
-                Text("Use with replays. Review screenshots or recordings here without starting a session. Live tips need two recognized cards, a readable meter and visible reply previews.")
+                Text("Royale Coach is always view-only. Set the meter ends and teach cards below. These switches affect other modes.")
             }
             Section("Coaching") {
                 Picker("Focus",selection:$deck.intent) {
@@ -81,7 +82,8 @@ struct RoyaleSettings: View {
                     }
                 }
             }
-            if selected < 4, !drill, !scan, let reading {
+            if !scan && !drill { RivalEditor(frame:frame,point:$rivalPoint) }
+            if rivalPoint == nil, selected < 4, !drill, !scan, let reading {
                 Section("Teach card \(selected+1)") {
                     TextField("Card name",text:$name)
                     Stepper("Cost \(cost)",value:$cost,in:1...10)
@@ -239,6 +241,10 @@ struct RoyaleSettings: View {
                             .frame(width:18,height:18).shadow(radius:2)
                             .position(x:point.x*geo.size.width,y:point.y*geo.size.height)
                     }
+                    if let marker = rivalPoint {
+                        Circle().stroke(Color.red,lineWidth:3).frame(width:24,height:24)
+                            .position(x:marker.x*geo.size.width,y:marker.y*geo.size.height)
+                    }
                     if let hit {
                         Circle().fill(Color.orange).frame(width:7,height:7)
                             .position(x:hit.x*geo.size.width,y:hit.y*geo.size.height)
@@ -248,6 +254,7 @@ struct RoyaleSettings: View {
                 .onTapGesture(coordinateSpace:.local) { p in
                     guard geo.size.width > 0, geo.size.height > 0 else { return }
                     let target = CGPoint(x:min(1,max(0,p.x/geo.size.width)),y:min(1,max(0,p.y/geo.size.height)))
+                    if rivalPoint != nil && !drill { rivalPoint = target; return }
                     if drill {
                         hit = target
                         let pixels = CGSize(width:photo.size.width*photo.scale,height:photo.size.height*photo.scale)

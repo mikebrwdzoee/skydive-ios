@@ -59,6 +59,8 @@ private actor ScreenReader {
 @MainActor @Observable final class LocalVoice {
     private(set) var running = false
     private(set) var status = "Ready to start"
+    private(set) var plays = [String]()
+    private(set) var snapshot = ""
     private var operation: Task<Void,Never>?
     private let speaker = AVSpeechSynthesizer()
     private let reader = ScreenReader()
@@ -74,13 +76,15 @@ private actor ScreenReader {
         status = "Stopping…"
     }
 
-    func start(_ model: ProbeModel) {
+    func start(_ model: ProbeModel, coaching:Bool = false) {
+        plays = []
+        snapshot = ""
         guard !running else { return }
         running = true
         pending = nil
         status = "Checking permissions…"
         operation = Task {
-            await session(model)
+            await session(model,coaching:coaching)
             if Task.isCancelled { status = "Stopped" }
             pending = nil
             running = false
@@ -88,7 +92,8 @@ private actor ScreenReader {
         }
     }
 
-    private func session(_ model: ProbeModel) async {
+    private func session(_ model: ProbeModel, coaching:Bool) async {
+        var coach = RoyaleCoach()
         let mic = LocalMic()
         guard await AVAudioApplication.requestRecordPermission(), await mic.permission() else {
             status = "Allow microphone and speech recognition in iPhone Settings."
@@ -121,17 +126,38 @@ private actor ScreenReader {
             while Date() < end && engine.isRunning {
                 try Task.checkCancellation()
                 let began = Date()
-                let words = try await listen(mic,recognizer,until:min(end,began.addingTimeInterval(45)))
+                var callout: String?
+                let words = try await listen(mic,recognizer,model:model,coaching:coaching,coach:&coach,callout:&callout,until:min(end,began.addingTimeInterval(45)))
                 if words == "phone stop" { break }
-                if words.isEmpty && Date().timeIntervalSince(began) < 2 {
+                if callout == nil && words.isEmpty && Date().timeIntervalSince(began) < 2 {
                     failures += 1
                     if failures >= 3 { status = "Speech unavailable. Check English (US) Dictation and try again."; break }
                     try await Task.sleep(for:.seconds(1))
                     continue
                 }
                 failures = 0
-                guard words.hasPrefix("phone ") else { continue }
-                let reply = try await respond(String(words.dropFirst(6)),model)
+                let reply: String
+                if let callout { reply = callout }
+                else if coaching {
+                    switch words {
+                    case "phone cycle": reply = coach.cycle
+                    case "phone coach", "phone elixir": reply = coach.summary
+                    case "phone reset": coach = RoyaleCoach(); plays = []; snapshot = ""; reply = "New match."
+                    case "phone undo":
+                        let remaining = Array(coach.history.dropLast())
+                        coach = RoyaleCoach()
+                        for name in remaining { _ = coach.log(name) }
+                        plays = coach.history
+                        reply = coach.cycle
+                    default:
+                        guard words.hasPrefix("phone enemy ") else { continue }
+                        reply = coach.log(String(words.dropFirst(12).prefix(24)))
+                        plays = coach.history
+                    }
+                } else {
+                    guard words.hasPrefix("phone ") else { continue }
+                    reply = try await respond(String(words.dropFirst(6)),model)
+                }
                 try Task.checkCancellation()
                 status = reply
                 let speech = AVSpeechUtterance(string:reply)
@@ -146,7 +172,8 @@ private actor ScreenReader {
         await model.stop()
     }
 
-    private func listen(_ mic:LocalMic,_ recognizer:SFSpeechRecognizer,until:Date) async throws -> String {
+    private func listen(_ mic:LocalMic,_ recognizer:SFSpeechRecognizer,model:ProbeModel,coaching:Bool,
+                        coach:inout RoyaleCoach,callout:inout String?,until:Date) async throws -> String {
         generation += 1
         let token = generation
         heard = ""
@@ -157,8 +184,16 @@ private actor ScreenReader {
             self.finished = done
         }
         defer { generation += 1; mic.select(nil); task.cancel() }
+        var nextScan = Date()
         while !finished && Date() < until {
             try await Task.sleep(for:.milliseconds(100))
+            if coaching && Date() >= nextScan && model.backgrounded {
+                nextScan = Date().addingTimeInterval(0.4)
+                let tip = await coach.scan(model)
+                snapshot = coach.summary
+                plays = coach.history
+                if let tip, heard.isEmpty { callout = tip; break }
+            }
             if !heard.isEmpty && -changed.timeIntervalSinceNow > 0.85 { break }
         }
         return Self.normalize(heard)
@@ -231,6 +266,7 @@ private actor ScreenReader {
 struct LocalVoicePanel: View {
     let model: ProbeModel
     let voice: LocalVoice
+    let coaching: Bool
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
@@ -240,11 +276,21 @@ struct LocalVoicePanel: View {
                     if voice.running {
                         Button("Stop listening",role:.destructive) { voice.stop() }
                     } else {
-                        Button("Start on-device voice") { voice.start(model) }
+                        Button(coaching ? "Start session" : "Start on-device voice") { voice.start(model,coaching:coaching) }
                     }
                 } footer: {
                     Text("Pair in Phone control first. Keep your iPhone upright. After starting, switch apps. Your mic and screen stay active for up to five minutes. Answers play aloud. Avoid sensitive screens.")
                 }
+                if coaching {
+                    Section("Royale Coach · View only") {
+                        Text("Switch to your replay. Tips play aloud when the meter and hand are readable. Red bar and enemy matches are estimates. Scanning pauses during speech.")
+                        if !voice.snapshot.isEmpty { Text(voice.snapshot) }
+                        Text("Phone coach · Phone cycle · Phone enemy Hog Rider · Phone undo · Phone reset · Phone stop")
+                        Text("Estimated plays in order")
+                        Text(voice.plays.isEmpty ? "No plays recorded" : voice.plays.joined(separator:" → "))
+                        Text("Set meter markers, card roles and enemy examples under Settings → Clash Royale practice. English (US) speech required.")
+                    }
+                } else {
                 Section("Say one command, then pause") {
                     Text("Phone read screen")
                     Text("Phone ask what does this mean")
@@ -257,7 +303,8 @@ struct LocalVoicePanel: View {
                 Section {
                     Text("Uses English (US) on-device speech. Ask needs Apple Intelligence and reads text only. Coach uses your saved practice samples. Practice mode disables taps and scrolling.")
                 }
-            }.navigationTitle("On-device voice")
+                }
+            }.navigationTitle(coaching ? "Royale Coach" : "On-device voice")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { dismiss() }.disabled(voice.running) }
         }.interactiveDismissDisabled(voice.running)

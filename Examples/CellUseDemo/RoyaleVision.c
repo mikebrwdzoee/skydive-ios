@@ -139,3 +139,43 @@ int royale_choice(const int32_t *cost,const int32_t *role,int e,int keep,int int
     }
     return pick;
 }
+
+static bool enemy_red(const uint8_t *pixel) {
+    return pixel[2]>165 && pixel[2]>pixel[1]+72 && pixel[2]>pixel[0]+62;
+}
+
+int royale_arena(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count) {
+    if (!valid(p,w,h,s) || count<0 || count>8 || (count && !bank)) return 0;
+    int mask=0, budget=48;
+    int step=w/300+1;
+    for (int y=h*24/100;y<h*65/100;y+=step) {
+        const uint8_t *row=p+y*s;
+        for (int x=w/20;x<19*w/20;x++) {
+            if (!enemy_red(row+4*x)) continue;
+            int left=x;
+            while (x<w && enemy_red(row+4*x)) x++;
+            int span=x-left, mid=left+span/2;
+            if (span<w*3/100 || span>w/10) continue;
+            if (!enemy_red(row+step*s+mid*4) ||
+                enemy_red(row-4*step*s+mid*4) || enemy_red(row+4*step*s+mid*4)) continue;
+            if (y>h*46/100) {
+                mask |= mid<w/2 ? 1 : 2;
+            } else if (count && budget>0) {
+                budget--;
+                int scores[8];
+                for(int k=0;k<count;k++) scores[k]=1000000;
+                for(int j=4;j<=8;j++) for(int i=-1;i<=1;i++) {
+                    uint8_t patch[ROYALE_FEATURE_COUNT];
+                    if(!royale_sample(p,w,h,s,(double)mid/w+i*.012,(y+.01*j*w)/h,.08,patch)) continue;
+                    for(int k=0;k<count;k++){
+                        int d=distance(patch,bank+k*ROYALE_FEATURE_COUNT);
+                        if(d<scores[k]) scores[k]=d;
+                    }
+                }
+                int best=winner(scores,count);
+                if(best>=0 && scores[best]<19*ROYALE_FEATURE_COUNT) mask |= 4<<best;
+            }
+        }
+    }
+    return mask;
+}
