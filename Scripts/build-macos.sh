@@ -20,6 +20,8 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
   sed -i '' 's/27/26/g;s/rg -q/grep -Eq/g' .build/devicehub/Scripts/{build,verify}-protocol-xcframework.sh
   sed -i '' 's/"27.0"/"26.0"/g' project.yml Runtime/Package.swift
   sed -i '' 's/swift-tools-version: 6.4/swift-tools-version: 6.2/;s/\.iOS(\.v27)/.iOS(.v26)/' .build/devicehub/Packages/DeviceHubKit/Package.swift
+  # Older Swift compilers need an explicit typed throw on the default closure.
+  sed -i '' 's/throws(NativeSessionFailure) -> Void = { _ in/throws(NativeSessionFailure) -> Void = { (_: NativeRemoteSessionRequest) async throws(NativeSessionFailure) -> Void in/' .build/devicehub/Packages/DeviceHubKit/Sources/DeviceHubTransport/NativeSessionLifecycle.swift
 fi
 export RUSTUP_TOOLCHAIN=1.95.0
 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
