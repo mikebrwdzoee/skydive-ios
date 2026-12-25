@@ -90,7 +90,7 @@ int royale_recognize(const uint8_t *p,int w,int h,int stride,double cx,double cy
 // 100 columns with five vertical samples. A few dividers can interrupt a filled bar.
 static int meter_strip(const uint8_t *p,int w,int h,int s,double l,double r,double y) {
     if (!valid(p,w,h,s) || !(l>=0 && r<=1 && r-l>=0.25 && y>0.5 && y<0.995)) return -1;
-    int mid=(int)(y*h), d=w/600+1, end=0,gap=0,outside=0;
+    int mid=(int)(y*h), d=w/600+1, end=0,gap=0,outside=0,masked=0;
     if (mid-2*d<0 || mid+2*d>=h) return -1;
     for(int i=0;i<100;i++) {
         int x=(int)(w*(l+(r-l)*(i+0.5)/100));
@@ -100,11 +100,13 @@ static int meter_strip(const uint8_t *p,int w,int h,int s,double l,double r,doub
             hits+=(q[0]>120 && q[2]>120 && q[0]>q[1]+30 && q[2]>q[1]+30);
         }
         if (hits>=3) {
-            if (gap>=5) outside++;
+            // The two-digit counter can obscure the first segment only.
+            if (gap>=5 && i<=10) {masked=1;end=i+1;gap=0;}
+            else if (gap>=5) outside++;
             else {end=i+1;gap=0;}
         } else gap++;
     }
-    if(outside>6 || end<5) return -1; // empty and absent bars cannot be distinguished
+    if(outside>6 || end<5 || (masked && end<95)) return -1; // empty and absent bars cannot be distinguished
     return end/10;
 }
 

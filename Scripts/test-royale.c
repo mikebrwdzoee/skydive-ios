@@ -76,6 +76,12 @@ int main(void) {
         assert(royale_meter(frame,W,H,S,0.20,0.95,1458.0/H)==level);
     }
     memset(frame,0,sizeof frame);
+    fill(193,684);
+    assert(meter()==10); // full bar with the leading counter covering 9 percent
+    memset(frame,0,sizeof frame);
+    fill(193,468);
+    assert(meter()==-1); // do not guess for a partial bar
+    memset(frame,0,sizeof frame);
     fill(144,295);fill(304,468);
     assert(meter()==6); // small divider
     fill(550,680);
