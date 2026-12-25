@@ -79,6 +79,7 @@ private actor ScreenReader {
     private var pending: (label:String, box:CGRect, until:Date)?
 
     func stop() {
+        menuUntil = .distantPast
         allowTaps = false
         operation?.cancel()
         speaker.stopSpeaking(at:.immediate)
@@ -160,6 +161,7 @@ private actor ScreenReader {
                         } else { reply = "Enable practice taps in the coach first." }
                     case "stop playing","stop tapping","pause","stop","phone cancel", "phone manual", "phone auto off":
                         taps.disarm()
+                        menuUntil = .distantPast
                         reply = "Taps off."
                     case "defend left","defend right":
                         coach.plan.directedLane = words.hasSuffix("left") ? 1 : 2
@@ -171,7 +173,7 @@ private actor ScreenReader {
                         coach = RoyaleCoach()
                         plays = []
                         snapshot = ""
-                    case "start a battle","start battle","play two v two","play 2v2","play 2 v 2","play two versus two","quick match","finish battle","leave results","confirm","phone confirm","play again","open events":
+                    case "start a battle","start battle","play two v two","play 2v2","play 2 versus 2","play 2v 2","play 2 v2","play two on two","play 2 v 2","play two versus two","quick match","finish battle","leave results","confirm","phone confirm","play again","open events":
                         taps.disarm()
                         guard allowTaps && model.backgrounded else { reply = "Enable automatic taps first."; break }
                         do { reply = try await menu(words,model) }
@@ -269,32 +271,73 @@ private actor ScreenReader {
             .filter { !$0.isEmpty }.joined(separator:" ")
     }
 
+    private var requestedMenu = ""
     private func menu(_ words:String,_ model:ProbeModel) async throws -> String {
-        if words.hasSuffix("confirm") {
-            guard menuUntil > Date() else { return "No menu choice pending." }
-            menuUntil = .distantPast
-            return try await respond("confirm",model)
+        guard !UserDefaults.standard.bool(forKey:"practice.enabled"), let device = model.session else { return "Phone control unavailable." }
+        if !words.hasSuffix("confirm") {
+            requestedMenu = words
+            menuUntil = Date().addingTimeInterval(15)
+            return "Confirm " + words + "?"
         }
-        pending = nil
+        guard menuUntil > Date(), !requestedMenu.isEmpty else { return "No menu choice pending." }
+        let request = requestedMenu
         menuUntil = .distantPast
-        guard let frame = model.latestFrame, -frame.metadata.receivedAt.timeIntervalSinceNow < 1 else { return "No fresh menu." }
-        let labels = try await reader.read(frame.image).map { Self.normalize($0.text) }
-        let choices: [String]
-        switch words {
-        case "finish battle","leave results":
-            guard labels.contains(where:{ ["victory","defeat","winner","draw","match over","crowns"].contains($0) }) else { return "Wait for the results screen." }
-            choices = ["ok","continue"]
-        case "start a battle","start battle": choices = ["battle","battle 1v1"]
-        case "play again": choices = ["play again"]
-        case "quick match": choices = ["quick match"]
-        case "open events": choices = ["events"]
-        default: choices = ["2v2","2 v 2","2vs2","2v2 battle","2v2 mode"]
+        requestedMenu = ""
+        let two = request.contains("two") || request.contains("2")
+        var opened = false
+        var scrolls = 0
+        for _ in 0..<7 {
+            guard let frame = model.latestFrame, model.backgrounded, frame.metadata.orientation == .portrait,
+                  -frame.metadata.receivedAt.timeIntervalSinceNow < 1 else { return "No fresh menu." }
+            let lines = try await reader.read(frame.image)
+            let labels = lines.map { Self.normalize($0.text) }
+            let modes = labels.contains("game modes")
+            let home = labels.contains("pass royale") && !modes
+            let battle = lines.filter { Self.normalize($0.text) == "battle" && (0.70...0.85).contains(1 - $0.box.midY) && abs($0.box.midX - 0.5) < 0.15 }
+            var action:PhoneAction
+            var again = false
+            if two && home && !opened && battle.count == 1 {
+                action = .tap(x:0.79,y:0.80)
+                opened = true
+                again = true
+            } else if two && modes {
+                let targets = lines.filter { Self.normalize($0.text).replacingOccurrences(of:" ",with:"") == "classic2v2" && $0.box.midY < 0.70 }
+                if targets.count == 1, let box = targets.first?.box {
+                    action = .tap(x:Double(box.midX),y:1-Double(box.midY))
+                } else if targets.isEmpty && scrolls < 4 {
+                    scrolls += 1
+                    action = .swipe(fromX:0.45,fromY:0.81,toX:0.45,toY:0.47,duration:0.36)
+                    again = true
+                } else { return "Classic two versus two unavailable." }
+            } else {
+                let choices:[String]
+                switch request {
+                case "finish battle","leave results":
+                    guard labels.contains(where:{ ["victory","defeat","winner","draw","match over","crowns"].contains($0) }) else { return "Wait for the results screen." }
+                    choices = ["ok","continue"]
+                case "start a battle","start battle":
+                    guard home else { return "Open the battle lobby." }
+                    choices = ["battle"]
+                case "play again": choices = ["play again"]
+                case "quick match": choices = ["quick match"]
+                case "open events": choices = ["events"]
+                default: return "Open Game Modes and try again."
+                }
+                let matches = choices == ["battle"] ? battle : lines.filter { choices.contains(Self.normalize($0.text)) }
+                guard matches.count == 1, let box = matches.first?.box else { return "No unique matching button." }
+                action = .tap(x:Double(box.midX),y:1-Double(box.midY))
+            }
+            try await PhoneInputDelivery.deliver(action,settleVertical:true,contextIsValid:{
+                self.allowTaps && model.backgrounded && model.inputReady && model.session?.id == device.id &&
+                model.latestFrame?.metadata.orientation == .portrait && -frame.metadata.receivedAt.timeIntervalSinceNow < 1.35 &&
+                !UserDefaults.standard.bool(forKey:"practice.enabled")
+            },send:{ event in
+                try await device.command(CellUseRuntime.nativeCommand(event,width:frame.image.width,height:frame.image.height))
+            })
+            if !again { return two ? "Mode tapped. Say start battle or quick match when visible." : "Button tapped." }
+            try await Task.sleep(for:.milliseconds(950))
         }
-        let found = labels.filter { choices.contains($0) }
-        guard found.count == 1, let target = found.first else { return "No unique matching menu button." }
-        let result = try await respond("tap " + target,model)
-        if pending != nil { menuUntil = Date().addingTimeInterval(12) }
-        return result
+        return "Check the menu."
     }
 
     private func respond(_ command:String,_ model:ProbeModel) async throws -> String {
