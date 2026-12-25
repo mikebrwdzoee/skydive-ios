@@ -20,6 +20,8 @@ import DeviceHubMedia
     private(set) var armed = false
     private var previous = ArenaCue.waiting
     private var spent: UUID?
+    private var pendingPlay: (String,Int,String,Int,Int)?
+    var confirmed: (String,Int,String)?
     private var invalid = 0
     private var token = UUID()
 
@@ -50,6 +52,8 @@ import DeviceHubMedia
         return nil
     }
     func arm() {
+        pendingPlay = nil
+        confirmed = nil
         processed = Date()
         waitingSince = nil
         disarm()
@@ -127,13 +131,18 @@ import DeviceHubMedia
                 if Date() >= verifyBy { disarm(); return "Play unverified. Taps off." }
                 return nil
             }
+            if let play = pendingPlay, read.hand[play.3] != nil || read.elixir <= play.4 {
+                confirmed = (play.0,play.1,play.2)
+            }
+            if confirmed == nil && Date() < verifyBy { return nil }
+            pendingPlay = nil
             self.spent = nil
         }
         let stable = previous == cue
         previous = cue
         guard stable, cue.slot > 0, Date() >= next, let card = read.hand[cue.slot-1],
               card.name == cue.name, read.elixir >= card.cost,
-              deck.cue(read,lanes:RivalSample.inspect(screen,samples:[]).0 & 3, threat:coach.threat, anticipated:coach.anticipated) == cue else { return nil }
+              deck.cue(read,lanes:RivalSample.inspect(screen,samples:[]).0 & 3, threat:coach.threat, anticipated:coach.anticipated,plan:coach.plan) == cue else { return nil }
         let point = deck.points[cue.slot-1]
         guard abs(Double(point.x)-Double(PracticeDeck.calibratedPoints[cue.slot-1].x)) < 0.03,
               (0.85...0.91).contains(Double(point.y)), (0.48...0.74).contains(cue.y) else { return nil }
@@ -163,6 +172,8 @@ import DeviceHubMedia
                 verifyBy = Date().addingTimeInterval(4)
                 previous = .waiting
                 spent = card.id
+                let defending = coach.plan.lane != 0 || (coach.previous & 3) != 0
+                pendingPlay = (card.name,cue.x < 0.5 ? 1 : 2,coach.plan.context(card.name,defending,coach.threat),cue.slot-1,read.elixir-card.cost+1)
                 next = Date().addingTimeInterval(1.1)
                 return nil
             }

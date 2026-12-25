@@ -75,6 +75,7 @@ struct RivalEditor: View {
 struct RoyaleCoach {
     let deck = PracticeDeck.load()
     let samples = RivalSample.load()
+    var plan = PushPlan()
     var recent = [String]()
     var threat: Int32 = 0
     var anticipated: Int32 = 0
@@ -165,7 +166,7 @@ struct RoyaleCoach {
         let amount = reading.elixir
         let lanes = stable & 3
         if -contact.timeIntervalSinceNow > 6 { threat = 0 }
-        let target = deck.cue(reading,lanes:mask & 3,threat:threat,anticipated:anticipated)
+        let target = deck.cue(reading,lanes:mask & 3,threat:threat,anticipated:anticipated,plan:plan)
         if target == previousCue && (mask & 3) == lanes { cue = target }
         previousCue = target
         let defending = lanes != 0

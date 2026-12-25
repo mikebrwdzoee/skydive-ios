@@ -75,6 +75,7 @@ private actor ScreenReader {
     private var heard = ""
     private var changed = Date()
     private var finished = false
+    private var menuUntil = Date.distantPast
     private var pending: (label:String, box:CGRect, until:Date)?
 
     func stop() {
@@ -152,14 +153,29 @@ private actor ScreenReader {
                 if let callout { reply = callout }
                 else if coaching {
                     switch words {
-                    case "phone auto":
+                    case "start playing","play my deck","play my golem deck","take over","phone auto":
                         if allowTaps && model.backgrounded && !PracticeTaps.anchors.isEmpty && !UserDefaults.standard.bool(forKey:"practice.enabled") {
                             taps.arm()
                             reply = "Auto on until cancelled."
                         } else { reply = "Enable practice taps in the coach first." }
-                    case "phone cancel", "phone manual", "phone auto off":
+                    case "stop playing","stop tapping","pause","stop","phone cancel", "phone manual", "phone auto off":
                         taps.disarm()
                         reply = "Taps off."
+                    case "defend left","defend right":
+                        coach.plan.directedLane = words.hasSuffix("left") ? 1 : 2
+                        coach.plan.laneUntil = Date().addingTimeInterval(7)
+                        reply = words + " for seven seconds."
+                    case "we won","we lost","i won","i lost":
+                        taps.disarm()
+                        reply = coach.plan.finish(words.hasSuffix("won"))
+                        coach = RoyaleCoach()
+                        plays = []
+                        snapshot = ""
+                    case "start a battle","start battle","play two v two","play 2v2","play 2 v 2","play two versus two","quick match","finish battle","leave results","confirm","phone confirm","play again","open events":
+                        taps.disarm()
+                        guard allowTaps && model.backgrounded else { reply = "Enable automatic taps first."; break }
+                        do { reply = try await menu(words,model) }
+                        catch { reply = "Menu unavailable." }
                     case "phone cycle": reply = coach.cycle
                     case "phone coach", "phone elixir": reply = coach.summary
                     case "phone reset": taps.disarm(); coach = RoyaleCoach(); plays = []; snapshot = ""; reply = "New match."
@@ -228,6 +244,10 @@ private actor ScreenReader {
                 let tip = await coach.scan(model,announce:heard.isEmpty)
                 if taps.armed && heard.isEmpty {
                     let actionReport = await taps.step(model,coach:coach)
+                    if let play = taps.confirmed {
+                        coach.plan.played(play.0,lane:play.1,context:play.2)
+                        taps.confirmed = nil
+                    }
                     arenaStatus = actionReport ?? taps.diagnostic
                     if let result = actionReport {
                         callout = result
@@ -247,6 +267,34 @@ private actor ScreenReader {
     private static func normalize(_ value:String) -> String {
         value.lowercased().components(separatedBy:CharacterSet.alphanumerics.inverted)
             .filter { !$0.isEmpty }.joined(separator:" ")
+    }
+
+    private func menu(_ words:String,_ model:ProbeModel) async throws -> String {
+        if words.hasSuffix("confirm") {
+            guard menuUntil > Date() else { return "No menu choice pending." }
+            menuUntil = .distantPast
+            return try await respond("confirm",model)
+        }
+        pending = nil
+        menuUntil = .distantPast
+        guard let frame = model.latestFrame, -frame.metadata.receivedAt.timeIntervalSinceNow < 1 else { return "No fresh menu." }
+        let labels = try await reader.read(frame.image).map { Self.normalize($0.text) }
+        let choices: [String]
+        switch words {
+        case "finish battle","leave results":
+            guard labels.contains(where:{ ["victory","defeat","winner","draw","match over","crowns"].contains($0) }) else { return "Wait for the results screen." }
+            choices = ["ok","continue"]
+        case "start a battle","start battle": choices = ["battle","battle 1v1"]
+        case "play again": choices = ["play again"]
+        case "quick match": choices = ["quick match"]
+        case "open events": choices = ["events"]
+        default: choices = ["2v2","2 v 2","2vs2","2v2 battle","2v2 mode"]
+        }
+        let found = labels.filter { choices.contains($0) }
+        guard found.count == 1, let target = found.first else { return "No unique matching menu button." }
+        let result = try await respond("tap " + target,model)
+        if pending != nil { menuUntil = Date().addingTimeInterval(12) }
+        return result
     }
 
     private func respond(_ command:String,_ model:ProbeModel) async throws -> String {
@@ -335,6 +383,11 @@ struct LocalVoicePanel: View {
                         if !voice.arenaStatus.isEmpty { Text(voice.arenaStatus).font(.footnote.bold()) }
                         if locked { Text("View-only is enabled in Clash Royale practice settings.") }
                         Text("Only for supervised practice. In the arena say Phone auto for continuous play while the arena stays verified. Say Phone cancel to disarm. Return here before switching apps. Screen matching cannot distinguish a full-screen replay or confirm the active app.")
+                    }
+                    Section("Golem playbook") {
+                        Text("Start playing · Defend left · Defend right · Stop playing")
+                        Text("Open events · Play two versus two · Quick match · Start battle · Finish battle. Say Confirm after each button prompt. Finish only closes results.")
+                        Text("Say We won or We lost after a match. Confirmed card changes tune local preferences. No recording is saved.")
                     }
                     Section("Royale Coach") {
                         Toggle("Speak automatic tips",isOn:Binding(get:{voice.spokenTips},set:{voice.spokenTips = $0}))
