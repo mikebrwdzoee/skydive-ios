@@ -67,7 +67,7 @@ struct RoyaleSettings: View {
                                 Text(String(format:"%d taps · %.1f px average error · %.1f px best",aim.count,aim.mean,aim.best))
                                     .font(.caption).monospacedDigit()
                             }
-                            Button("Restart drill") { hit = nil; aim = PracticeAim() }
+                            Button("Restart drill") { self.hit = nil; aim = PracticeAim() }
                         }
                         else { Text("Aim at the blue marker. Your tap stays on this image.").font(.caption) }
                     } else {
