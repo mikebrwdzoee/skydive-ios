@@ -31,7 +31,7 @@ xcodegen generate --spec project.yml
 xcodebuild -resolvePackageDependencies -project CellUseDemo.xcodeproj -scheme CellUseDemo
 # This compiles the actual device target without importing any signing credentials.
 xcodebuild -project CellUseDemo.xcodeproj -scheme CellUseDemo \
-  -skipMacroValidation -continueBuildingAfterErrors \
+  -skipMacroValidation \
   -configuration Debug -destination 'generic/platform=iOS' \
   -derivedDataPath .build/DerivedData CODE_SIGNING_ALLOWED=NO build
 echo 'Unsigned device app: .build/DerivedData/Build/Products/Debug-iphoneos/CellUseDemo.app'
