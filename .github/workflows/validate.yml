@@ -2,7 +2,7 @@ name: Validate cell-use
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, codex/skydive-practice]
     paths:
       - Runtime/**
       - Examples/**
@@ -30,21 +30,30 @@ jobs:
       - run: swift test --package-path Runtime
       - run: python3 Scripts/test-bootstrap.py
   ios-build:
-    # Compile on GitHub's documented Xcode 27 preview image; no signing secrets.
-    # Deliberately opt-in because macOS minutes may count against the account.
-    if: github.event_name == 'workflow_dispatch'
+    # Manual builds plus pushes to the dedicated practice branch in this fork.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.repository == 'mikebrwdzoee/skydive-ios' &&
+       github.ref == 'refs/heads/codex/skydive-practice')
+    timeout-minutes: 60
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
       - name: Prepare build tools
         run: |
-          brew install xcodegen ripgrep
+          command -v xcodegen >/dev/null || brew install xcodegen
+          command -v rg >/dev/null || brew install ripgrep
           if ! command -v rustup >/dev/null 2>&1; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/rustup-init.sh
             sh /tmp/rustup-init.sh -y --profile minimal --no-modify-path
           fi
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - run: bash Scripts/build-macos.sh
+      - name: Verify and label practice build
+        if: always() && !cancelled() && hashFiles('.build/cell-use-demo-unsigned.ipa') != ''
+        run: |
+          unzip -tq .build/cell-use-demo-unsigned.ipa
+          cp .build/cell-use-demo-unsigned.ipa .build/Skydive-Practice-unsigned.ipa
       - name: Preserve synthetic OCR fixture on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -56,6 +65,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always() && !cancelled()
         with:
-          name: unsigned-cell-use-demo
-          path: .build/cell-use-demo-unsigned.ipa
+          name: Skydive-Practice-unsigned
+          path: .build/Skydive-Practice-unsigned.ipa
           if-no-files-found: error
