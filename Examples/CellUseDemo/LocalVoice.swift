@@ -62,6 +62,7 @@ private actor ScreenReader {
     private(set) var plays = [String]()
     private(set) var snapshot = ""
     private var operation: Task<Void,Never>?
+    var spokenTips = false
     var allowTaps = false {
         didSet { if !allowTaps { taps.disarm() } }
     }
@@ -213,9 +214,17 @@ private actor ScreenReader {
         defer { generation += 1; mic.select(nil); task.cancel() }
         var nextScan = Date()
         while !finished && Date() < until {
-            try await Task.sleep(for:.milliseconds(100))
+            try await Task.sleep(for:.milliseconds(taps.armed ? 40 : 100))
+            if coaching && taps.armed && model.backgrounded && heard.isEmpty {
+                if let failure = taps.checkFeed(model) {
+                    arenaStatus = failure
+                    callout = failure
+                    break
+                }
+                if !taps.ready { arenaStatus = taps.diagnostic; continue }
+            }
             if coaching && Date() >= nextScan && model.backgrounded {
-                nextScan = Date().addingTimeInterval(0.4)
+                nextScan = Date().addingTimeInterval(taps.armed ? 0.18 : 0.4)
                 let tip = await coach.scan(model,announce:heard.isEmpty)
                 if taps.armed && heard.isEmpty {
                     let actionReport = await taps.step(model,coach:coach)
@@ -228,7 +237,7 @@ private actor ScreenReader {
                 await island.show(coach.cue)
                 snapshot = coach.summary
                 plays = coach.history
-                if let tip, heard.isEmpty && !taps.armed { callout = tip; break }
+                if let tip, spokenTips && heard.isEmpty && !taps.armed { callout = tip; break }
             }
             if !heard.isEmpty && -changed.timeIntervalSinceNow > 0.85 { break }
         }
@@ -328,8 +337,9 @@ struct LocalVoicePanel: View {
                         Text("Only for supervised practice. In the arena say Phone auto for up to three plays in 30 seconds. Say Phone cancel to disarm. Return here before switching apps. Screen matching cannot distinguish a full-screen replay or confirm the active app.")
                     }
                     Section("Royale Coach") {
+                        Toggle("Speak automatic tips",isOn:Binding(get:{voice.spokenTips},set:{voice.spokenTips = $0}))
                         Text("Hold the Dynamic Island for a map of your half. The number is your card slot from left to right. Yellow marks a suggested spot. A dash means wait.")
-                        Text("Switch to your replay. Tips play aloud when the meter and hand are readable. Red bar and enemy matches are estimates. Wait for tips to finish before speaking.")
+                        Text("Switch to your replay. Say Phone coach to hear a tip. Red bar and enemy matches are estimates. Wait for tips to finish before speaking.")
                         if !voice.snapshot.isEmpty { Text(voice.snapshot) }
                         Text("Phone coach · Phone cycle · Phone enemy Hog Rider · Phone undo · Phone reset · Phone stop")
                         Text("Estimated plays in order")

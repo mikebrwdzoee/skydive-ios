@@ -28,7 +28,30 @@ import DeviceHubMedia
         previous = .waiting
         token = UUID()
     }
+    private var processed = Date.distantPast
+    private var waitingSince: Date?
+    private(set) var ready = false
+    func checkFeed(_ model:ProbeModel) -> String? {
+        ready = false
+        let now = Date()
+        if let frame = model.latestFrame {
+            let stamp = frame.metadata.receivedAt
+            let age = now.timeIntervalSince(stamp)
+            if frame.metadata.orientation != .portrait { diagnostic = "Hold phone upright" }
+            else if stamp <= processed { diagnostic = "Waiting for a new frame" }
+            else if !(0...0.35).contains(age) { diagnostic = "Frame age " + String(Int(age * 1000)) + " ms" }
+            else { ready = true; return nil }
+        } else { diagnostic = "No screen frame" }
+        if waitingSince == nil { waitingSince = now }
+        if let start = waitingSince {
+            if now.timeIntervalSince(start) > 0.75 { previous = .waiting }
+            if now.timeIntervalSince(start) >= 4 { disarm(); return diagnostic + ". Taps off." }
+        }
+        return nil
+    }
     func arm() {
+        processed = Date()
+        waitingSince = nil
         disarm()
         end = Date().addingTimeInterval(30)
         remaining = 3
@@ -83,7 +106,10 @@ import DeviceHubMedia
             model.session?.id == device.id && model.inputReady && model.latestFrame?.metadata.orientation == .portrait &&
             (0...0.35).contains(-stamp.timeIntervalSinceNow) && !UserDefaults.standard.bool(forKey:"practice.enabled")
         }
-        guard let frame = model.latestFrame, valid(frame.metadata.receivedAt) else { return pause("Waiting for fresh frames") }
+        guard let frame = model.latestFrame, valid(frame.metadata.receivedAt) else { return nil }
+        guard frame.metadata.receivedAt > processed else { return nil }
+        processed = frame.metadata.receivedAt
+        waitingSince = nil
         guard let screen = await renderer.prepare(frame.image,time:frame.metadata.receivedAt,compareWith:nil) else { return pause("Frame processing failed") }
         let code = Self.surface(screen)
         diagnostic = Self.label(code)
@@ -117,11 +143,11 @@ import DeviceHubMedia
         do {
             try await tap(Double(point.x),Double(point.y),frame.metadata.receivedAt)
             let sent = Date()
-            for _ in 0..<6 {
+            for _ in 0..<14 {
                 try await Task.sleep(for:.milliseconds(95))
-                guard let after = model.latestFrame, valid(after.metadata.receivedAt),
+                guard let after = model.latestFrame,
                       after.image.width == w, after.image.height == h else { break }
-                guard after.metadata.receivedAt > sent.addingTimeInterval(0.08) else { continue }
+                guard valid(after.metadata.receivedAt), after.metadata.receivedAt > sent.addingTimeInterval(0.08) else { continue }
                 guard let check = await renderer.prepare(after.image,time:after.metadata.receivedAt,compareWith:nil) else { break }
                 let phase = Self.surface(check)
                 if phase == code { continue }
