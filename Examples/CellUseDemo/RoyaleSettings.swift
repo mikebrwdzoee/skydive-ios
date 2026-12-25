@@ -4,7 +4,6 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct RoyaleSettings: View {
-    @AppStorage("practice.enabled") private var enabled = false
     @State private var deck = PracticeDeck.load()
     @State private var selection: PhotosPickerItem?
     @State private var movie: PracticeRecording?
@@ -30,14 +29,9 @@ struct RoyaleSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("View-only practice",isOn:$enabled)
-                if enabled {
-                    Toggle("Faster moving frames",isOn:$deck.fast)
-                    Text("Faster sampling can use more battery and data. In a live session, Skydive still shares your screen and microphone with OpenAI. Phone commands are blocked for the whole session.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            } footer: {
-                Text("Use with replays. Review screenshots or recordings here without starting a session. Live tips need two recognized cards, a readable meter and visible reply previews.")
+                Label("Offline replay practice",systemImage:"iphone")
+                Text("Choose a replay below. Mark the cards and elixir bar, then save each card once. No sign-in or microphone needed.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
             Section("Coaching") {
                 Picker("Focus",selection:$deck.intent) {

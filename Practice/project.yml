@@ -1,0 +1,34 @@
+name: ReplayPractice
+options:
+  deploymentTarget:
+    iOS: "26.0"
+targets:
+  ReplayPractice:
+    type: application
+    platform: iOS
+    sources:
+      - PracticeApp.swift
+      - ../Examples/CellUseDemo/RoyaleSettings.swift
+      - ../Examples/CellUseDemo/RoyalePractice.swift
+      - ../Examples/CellUseDemo/PracticeRecording.swift
+      - ../Examples/CellUseDemo/RoyaleVision.c
+      - ../Examples/CellUseDemo/SkydiveRenderer.swift
+      - ../Examples/CellUseDemo/App.xcassets
+      - path: ../LICENSE
+        buildPhase: resources
+      - path: ../NOTICE
+        buildPhase: resources
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        PRODUCT_BUNDLE_IDENTIFIER: local.skydive.replaypractice
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Replay Practice
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: "1.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_OBJC_BRIDGING_HEADER: ../Examples/CellUseDemo/RoyaleVision.h
