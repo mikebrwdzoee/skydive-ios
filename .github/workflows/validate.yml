@@ -41,8 +41,15 @@ jobs:
       - uses: actions/checkout@v6
       - name: Prepare build tools
         run: |
-          command -v xcodegen >/dev/null || brew install xcodegen
-          command -v rg >/dev/null || brew install ripgrep
+          if ! command -v xcodegen >/dev/null; then
+            if curl -fsSL --retry 2 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip" &&
+              unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/tools" &&
+              "$RUNNER_TEMP/tools/xcodegen/bin/xcodegen" --version; then
+              echo "$RUNNER_TEMP/tools/xcodegen/bin" >> "$GITHUB_PATH"
+            else
+              brew install xcodegen
+            fi
+          fi
           if ! command -v rustup >/dev/null 2>&1; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/rustup-init.sh
             sh /tmp/rustup-init.sh -y --profile minimal --no-modify-path

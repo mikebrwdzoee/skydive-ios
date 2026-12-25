@@ -5,7 +5,7 @@ if [[ "$(uname -s)" != Darwin ]]; then
   echo "The iOS app build requires macOS and Xcode 26. Use WSL for protocol tests." >&2
   exit 1
 fi
-for tool in python3 git rustup cargo rg xcodegen xcodebuild; do
+for tool in python3 git rustup cargo xcodegen xcodebuild; do
   command -v "$tool" >/dev/null || { echo "Missing build tool: $tool" >&2; exit 1; }
 done
 # Drain all output: grep -q can close the pipe before xcodebuild writes its
@@ -17,6 +17,7 @@ python3 Scripts/test-bootstrap.py
 python3 Scripts/bootstrap.py
 # Adapt deployment declarations in this disposable CI checkout only.
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  sed -i '' 's/27/26/g;s/rg -q/grep -Eq/g' .build/devicehub/Scripts/{build,verify}-protocol-xcframework.sh
   sed -i '' 's/"27.0"/"26.0"/g' project.yml Runtime/Package.swift
   sed -i '' 's/swift-tools-version: 6.4/swift-tools-version: 6.2/;s/\.iOS(\.v27)/.iOS(.v26)/' .build/devicehub/Packages/DeviceHubKit/Package.swift
 fi
