@@ -78,6 +78,8 @@ struct RoyaleCoach {
     var recent = [String]()
     var history = [String]()
     var summary = "Waiting for a readable elixir meter."
+    var cue = ArenaCue.waiting
+    var previousCue = ArenaCue.waiting
     var previous = 0
     var seen = [String:Date]()
     var lastTime = Date.distantPast
@@ -111,6 +113,7 @@ struct RoyaleCoach {
     }
 
     @MainActor mutating func scan(_ model:ProbeModel, announce:Bool = true) async -> String? {
+        cue = .waiting
         guard model.backgrounded, let f = model.latestFrame, f.metadata.orientation == .portrait,
               f.metadata.receivedAt > lastFrame, -f.metadata.receivedAt.timeIntervalSinceNow < 1 else { return nil }
         lastFrame = f.metadata.receivedAt
@@ -122,6 +125,7 @@ struct RoyaleCoach {
         }
         guard let screen = await renderer?.prepare(image,time:lastFrame,compareWith:nil),
               let reading = deck.read(screen), reading.elixir >= 0 else {
+            previousCue = .waiting
             previous = 0
             pendingAmount = nil
             summary = "Meter unclear. Check your markers."
@@ -140,19 +144,15 @@ struct RoyaleCoach {
         }
         let amount = reading.elixir
         let lanes = stable & 3
+        let target = deck.cue(reading,lanes:mask & 3)
+        if target == previousCue && (mask & 3) == lanes { cue = target }
+        previousCue = target
         let defending = lanes != 0
-        let intent = defending ? 1 : (amount >= 8 ? 2 : deck.intent)
-        let reserve = defending ? 0 : deck.reserve
-        let cards = reading.hand
-        let pick = Int(royale_choice(cards.map { Int32($0?.cost ?? 0) },cards.map { Int32($0?.role ?? 0) },
-                                     Int32(amount),Int32(reserve),Int32(intent)))
         var tip = defending ? Self.lanes(lanes) + ". " : ""
-        if cards.indices.contains(pick), let card = cards[pick] {
-            let focus = PracticeDeck.roles[intent]
-            tip += "\(focus), \(card.name). \(amount-card.cost) left."
+        if cue.slot > 0 {
+            tip += cue.name + ". " + cue.location + "."
         } else if defending { tip += "Check defense." }
         else if amount >= 9 { tip = "Near full. Check your hand." }
-        else { tip = "" }
         summary = "\(amount) elixir. " + tip
         defer { pendingAmount = amount }
         let urgent = defending && lastLane != lanes

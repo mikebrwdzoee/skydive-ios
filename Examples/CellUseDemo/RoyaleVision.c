@@ -141,7 +141,7 @@ int royale_choice(const int32_t *cost,const int32_t *role,int e,int keep,int int
 }
 
 static bool enemy_red(const uint8_t *pixel) {
-    return pixel[2]>165 && pixel[2]>pixel[1]+72 && pixel[2]>pixel[0]+62;
+    return pixel[2]>170 && pixel[1]<77 && pixel[2]>pixel[1]+115 && pixel[2]>pixel[0]+70 && (pixel[0]>pixel[1]+22 || pixel[1]<10);
 }
 
 int royale_arena(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count) {
@@ -155,12 +155,13 @@ int royale_arena(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int coun
             int left=x;
             while (x<w && enemy_red(row+4*x)) x++;
             int span=x-left, mid=left+span/2;
-            if (span<w*3/100 || span>w/10) continue;
+            if (span<w*2/100 || span>w/10) continue;
             if (!enemy_red(row+step*s+mid*4) ||
                 enemy_red(row-4*step*s+mid*4) || enemy_red(row+4*step*s+mid*4)) continue;
-            if (y>h*46/100) {
+            if (y>h*37/100 && mid>w/10 && mid<9*w/10) {
                 mask |= mid<w/2 ? 1 : 2;
-            } else if (count && budget>0) {
+            }
+            if (y<h*46/100 && count && budget>0) {
                 budget--;
                 int scores[8];
                 for(int k=0;k<count;k++) scores[k]=1000000;

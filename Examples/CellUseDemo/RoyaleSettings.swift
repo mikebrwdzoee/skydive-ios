@@ -40,6 +40,19 @@ struct RoyaleSettings: View {
             } footer: {
                 Text("Royale Coach is always view-only. Set the meter ends and teach cards below. These switches affect other modes.")
             }
+            Section("Placement guide") {
+                Text("Cyan marks the suggested card. Yellow marks one possible deployment. Only the replay image is marked. During a session, hold the Dynamic Island to see a small map.")
+                Button("Use calibrated layout and add missing samples") {
+                    let preset = PracticeDeck.preset()
+                    deck.points = preset.points
+                    for card in preset.cards where deck.cards.count < 8 && !deck.cards.contains(where:{ $0.name.lowercased() == card.name.lowercased() }) {
+                        deck.cards.append(card)
+                    }
+                    deck.intent = preset.intent
+                    deck.reserve = preset.reserve
+                    status = "Layout applied. Check the markers below."
+                }
+            }
             Section("Coaching") {
                 Picker("Focus",selection:$deck.intent) {
                     ForEach(1...3,id:\.self) { i in Text(PracticeDeck.roles[i]).tag(i) }
@@ -231,7 +244,8 @@ struct RoyaleSettings: View {
     }
 
     private func board(_ photo: UIImage) -> some View {
-        Image(uiImage:photo).resizable().scaledToFit().overlay {
+        let cue = placement
+        return Image(uiImage:photo).resizable().scaledToFit().overlay {
             GeometryReader { geo in
                 ZStack(alignment:.topLeading) {
                     Color.clear
@@ -240,6 +254,10 @@ struct RoyaleSettings: View {
                         Circle().stroke(i == selected ? Color.cyan : Color.white,lineWidth:i == selected ? 3 : 1)
                             .frame(width:18,height:18).shadow(radius:2)
                             .position(x:point.x*geo.size.width,y:point.y*geo.size.height)
+                    }
+                    if cue.slot > 0 && rivalPoint == nil && !drill {
+                        ReplayTarget(cue:cue,source:deck.points[cue.slot-1],size:geo.size)
+                            .allowsHitTesting(false)
                     }
                     if let marker = rivalPoint {
                         Circle().stroke(Color.red,lineWidth:3).frame(width:24,height:24)
@@ -291,12 +309,38 @@ struct RoyaleSettings: View {
         }
     }
 
+    private var placement:ArenaCue {
+        guard let frame, let reading = deck.read(frame) else { return .waiting }
+        return deck.cue(reading,lanes:RivalSample.inspect(frame,samples:[]).0 & 3)
+    }
+
     private func readout(_ r: PracticeReading) -> some View {
         VStack(alignment:.leading,spacing:6) {
             Text(r.elixir >= 0 ? "Estimated elixir · \(r.elixir)/10" : "Meter unclear · check both ends")
                 .font(.subheadline.bold())
             Text(r.hand.map { $0?.name ?? "?" }.joined(separator:" · ")).font(.callout)
-            if let tip = r.tip { Text(tip).foregroundStyle(.tint) }
+            let cue = placement
+            Text(cue.slot > 0 ? cue.label + " · " + cue.location : "Hold · No confident affordable suggestion").foregroundStyle(.tint)
         }
+    }
+}
+
+private struct ReplayTarget: View {
+    let cue:ArenaCue
+    let source:CGPoint
+    let size:CGSize
+    var body: some View {
+        let a = CGPoint(x:source.x*size.width,y:source.y*size.height)
+        let b = CGPoint(x:CGFloat(cue.x)*size.width,y:CGFloat(cue.y)*size.height)
+        ZStack {
+            Path { path in path.move(to:a); path.addLine(to:b) }
+                .stroke(.yellow,style:StrokeStyle(lineWidth:2,dash:[5,4]))
+            RoundedRectangle(cornerRadius:6).stroke(.cyan,lineWidth:3)
+                .frame(width:size.width*0.17,height:size.height*0.09).position(a)
+            Circle().stroke(.yellow,lineWidth:3).frame(width:24,height:24).position(b)
+            Circle().fill(.yellow).frame(width:6,height:6).position(b)
+            Text("Place \(cue.slot)").font(.caption2.bold()).foregroundStyle(.black)
+                .padding(4).background(.yellow,in:Capsule()).position(x:b.x,y:b.y-25)
+        }.shadow(radius:2)
     }
 }

@@ -18,11 +18,11 @@ int main(){
  memset(img,0,sizeof img);
  bar(160,798,150,6);bar(500,810,48,40);assert(check(NULL,0)==0);
  memset(img,0,sizeof img);
- bar(180,600,44,7);
- for(int y=612;y<680;y++)for(int x=150;x<210;x++)
+ bar(180,500,44,7);
+ for(int y=512;y<580;y++)for(int x=150;x<210;x++)
  for(int k=0;k<3;k++)img[y][x][k]=((x/9+y/10)%2)*180+40;
  uint8_t bank[288];
- assert(royale_sample(&img[0][0][0],W,H,W*4,.25,(600+.06*W)/H,.08,bank));
+ assert(royale_sample(&img[0][0][0],W,H,W*4,.25,(500+.06*W)/H,.08,bank));
  assert(check(bank,1)==4);
  memcpy(bank+144,bank,144);assert(check(bank,2)==0);
  memset(bank,0,144);assert(check(bank,2)==8);

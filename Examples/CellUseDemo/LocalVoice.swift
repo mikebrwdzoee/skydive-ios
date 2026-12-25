@@ -62,6 +62,7 @@ private actor ScreenReader {
     private(set) var plays = [String]()
     private(set) var snapshot = ""
     private var operation: Task<Void,Never>?
+    private let island = ArenaIsland()
     private let speaker = AVSpeechSynthesizer()
     private let reader = ScreenReader()
     private var generation = 0
@@ -120,9 +121,11 @@ private actor ScreenReader {
             mic.attach(node)
             defer { engine.stop(); node.removeTap(onBus:0) }
             try engine.start()
+            let available = coaching && island.start()
+            defer { if coaching { island.finish() } }
             let end = Date().addingTimeInterval(300)
             var failures = 0
-            status = "Listening. Switch to your app now."
+            status = coaching ? (available ? "Ready. Switch apps and hold the Dynamic Island for the map." : "Live Activity unavailable. Voice tips only.") : "Listening. Switch to your app now."
             while Date() < end && engine.isRunning {
                 try Task.checkCancellation()
                 let began = Date()
@@ -167,6 +170,7 @@ private actor ScreenReader {
                     try await Task.sleep(for:.milliseconds(coaching ? 400 : 200))
                     if coaching && model.backgrounded {
                         _ = await coach.scan(model,announce:false)
+                        await island.show(coach.cue)
                         snapshot = coach.summary
                         plays = coach.history
                     }
@@ -197,6 +201,7 @@ private actor ScreenReader {
             if coaching && Date() >= nextScan && model.backgrounded {
                 nextScan = Date().addingTimeInterval(0.4)
                 let tip = await coach.scan(model,announce:heard.isEmpty)
+                await island.show(coach.cue)
                 snapshot = coach.summary
                 plays = coach.history
                 if let tip, heard.isEmpty { callout = tip; break }
@@ -290,6 +295,7 @@ struct LocalVoicePanel: View {
                 }
                 if coaching {
                     Section("Royale Coach · View only") {
+                        Text("Hold the Dynamic Island for a map of your half. The number is your card slot from left to right. Yellow marks a suggested spot. A dash means wait.")
                         Text("Switch to your replay. Tips play aloud when the meter and hand are readable. Red bar and enemy matches are estimates. Wait for tips to finish before speaking.")
                         if !voice.snapshot.isEmpty { Text(voice.snapshot) }
                         Text("Phone coach · Phone cycle · Phone enemy Hog Rider · Phone undo · Phone reset · Phone stop")

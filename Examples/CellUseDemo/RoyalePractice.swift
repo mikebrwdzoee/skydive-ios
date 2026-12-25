@@ -7,6 +7,7 @@ struct PracticeCard: Codable, Identifiable, Equatable, Sendable {
     var cost: Int
     var role: Int
     var feature: [UInt8]
+    var alternate: [UInt8]?
 }
 
 struct PracticeDeck: Codable, Equatable, Sendable {
@@ -34,7 +35,8 @@ struct PracticeDeck: Codable, Equatable, Sendable {
               deck.points.allSatisfy({ (0...1).contains($0.x) && (0...1).contains($0.y) }),
               deck.cards.allSatisfy({ $0.feature.count == 144 && (1...10).contains($0.cost) &&
                   roles.indices.contains($0.role) && !$0.name.isEmpty && $0.name.count <= 24 }),
-              (0...10).contains(deck.reserve), (1...3).contains(deck.intent) else { return Self() }
+              (0...10).contains(deck.reserve), (1...3).contains(deck.intent) else { return Self.preset() }
+        if deck.cards.isEmpty && deck.points == Self().points { return Self.preset() }
         return deck
     }
 
@@ -61,8 +63,16 @@ struct PracticeDeck: Codable, Equatable, Sendable {
             // A shifted crop can look flat between details. Try its neighbors
             // for recognition while keeping a weak center ineligible for teaching.
             if !ok { bytes = [UInt8](repeating:0,count:144) }
-            let match = Int(royale_recognize(data,w,h,stride,Double(point.x),Double(point.y),
+            var match = Int(royale_recognize(data,w,h,stride,Double(point.x),Double(point.y),
                                                    bytes,bank,Int32(cards.count)))
+            if match < 0 && cards.contains(where:{ $0.alternate?.count == 144 }) {
+                let variants = cards.map { card -> [UInt8] in
+                    if let other = card.alternate, other.count == 144 { return other }
+                    return card.feature
+                }
+                match = Int(royale_recognize(data,w,h,stride,Double(point.x),Double(point.y),
+                                              bytes,variants.flatMap { $0 },Int32(cards.count)))
+            }
             hand.append(cards.indices.contains(match) ? cards[match] : nil)
         }
         // Avoid reporting the same reference twice when portraits are ambiguous.
