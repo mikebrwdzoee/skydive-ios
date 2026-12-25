@@ -69,7 +69,7 @@ struct GlideHome: View {
         return canStart ? "Ready to dive?" : "Connect this iPhone"
     }
     private var subtitle: String {
-        if coachMode && !live.active && !account.busy && reconnect == nil { return "View-only local tips. Screen and microphone stay on this iPhone. Set up your deck in Settings first." }
+        if coachMode && !live.active && !account.busy && reconnect == nil { return "Local visual tips. Automatic taps are off until enabled for private practice." }
         if reconnect != nil { return "Keep your iPhone upright while Skydive connects." }
         if let issue = live.issue { return issue.hint }
         if live.active { return live.quietInput || live.paused ? live.message : live.note?.text ?? live.message }
@@ -367,7 +367,7 @@ struct GlideHome: View {
             if phase == .background { reconnect?.cancel(); live.background(true) }
             if phase == .active { account.restoreIfNeeded(); live.background(false) }
             model.sceneChanged(isBackground:phase == .background, streamingAudio:live.streaming || localVoice.running)
-            if phase == .active { handleShortcut() }
+            if phase == .active { localVoice.allowTaps = false; handleShortcut() }
         }
     }
 }

@@ -180,3 +180,24 @@ int royale_arena(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int coun
     }
     return mask;
 }
+
+int royale_surface(const uint8_t *p,int w,int h,int s,const uint8_t *anchors,int bytes) {
+    if (!valid(p,w,h,s) || !anchors || bytes != 3*ROYALE_FEATURE_COUNT ||
+        fabs((double)h/w-1536.0/709)>0.018) return -1;
+    const int px[]={65,63,356},py[]={1326,1386,1090};
+    for (int k=0;k<3;k++) {
+        uint8_t patch[ROYALE_FEATURE_COUNT];
+        if(!royale_sample(p,w,h,s,px[k]/709.,py[k]/1536.,0.10,patch) ||
+           royale_match(patch,anchors+k*ROYALE_FEATURE_COUNT,1)!=0) return -1;
+    }
+    int peak=0;
+    for(int y=715*h/1536;y<=726*h/1536;y++){
+        int hits=0;
+        for(int x=35;x<675;x+=10) {
+            const uint8_t *q=p+y*s+4*(x*w/709);
+            if(q[2]>195 && q[2]>q[1]+95 && q[2]>q[0]+85) hits++;
+        }
+        if(hits>peak) peak=hits;
+    }
+    return peak>=46 ? 1 : (peak<9 ? 0 : -1);
+}

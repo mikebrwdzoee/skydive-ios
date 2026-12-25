@@ -155,3 +155,21 @@ struct PracticeAim {
         best = min(best,distance)
     }
 }
+
+extension PracticeDeck {
+    static let calibratedPoints: [CGPoint] = [220.0,354,487,620].map { CGPoint(x:$0/709,y:1357.0/1536) }
+        + [CGPoint(x:190.0/709,y:1471.0/1536),CGPoint(x:685.0/709,y:1471.0/1536)]
+    static func preset() -> PracticeDeck {
+        var result = PracticeDeck()
+        result.points = calibratedPoints
+        if let url = Bundle.main.url(forResource:"ArenaSamples",withExtension:"json"),
+           let bytes = try? Data(contentsOf:url),
+           let cards = try? JSONDecoder().decode([PracticeCard].self,from:bytes),
+           cards.count <= 8, cards.allSatisfy({ $0.feature.count == 144 && (1...10).contains($0.cost) && (0...3).contains($0.role) }) {
+            result.cards = cards
+            result.reserve = 2
+            result.intent = 2
+        }
+        return result
+    }
+}

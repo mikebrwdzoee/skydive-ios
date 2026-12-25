@@ -62,6 +62,10 @@ private actor ScreenReader {
     private(set) var plays = [String]()
     private(set) var snapshot = ""
     private var operation: Task<Void,Never>?
+    var allowTaps = false {
+        didSet { if !allowTaps { taps.disarm() } }
+    }
+    private let taps = PracticeTaps()
     private let island = ArenaIsland()
     private let speaker = AVSpeechSynthesizer()
     private let reader = ScreenReader()
@@ -72,6 +76,7 @@ private actor ScreenReader {
     private var pending: (label:String, box:CGRect, until:Date)?
 
     func stop() {
+        allowTaps = false
         operation?.cancel()
         speaker.stopSpeaking(at:.immediate)
         status = "Stopping…"
@@ -81,6 +86,7 @@ private actor ScreenReader {
         plays = []
         snapshot = ""
         guard !running else { return }
+        allowTaps = false
         running = true
         pending = nil
         status = "Checking permissions…"
@@ -88,6 +94,7 @@ private actor ScreenReader {
             await session(model,coaching:coaching)
             if Task.isCancelled { status = "Stopped" }
             pending = nil
+            allowTaps = false
             running = false
             operation = nil
         }
@@ -143,9 +150,17 @@ private actor ScreenReader {
                 if let callout { reply = callout }
                 else if coaching {
                     switch words {
+                    case "phone auto":
+                        if allowTaps && model.backgrounded && !PracticeTaps.anchors.isEmpty && !UserDefaults.standard.bool(forKey:"practice.enabled") {
+                            taps.arm()
+                            reply = "Auto on."
+                        } else { reply = "Enable practice taps in the coach first." }
+                    case "phone cancel", "phone manual", "phone auto off":
+                        taps.disarm()
+                        reply = "Taps off."
                     case "phone cycle": reply = coach.cycle
                     case "phone coach", "phone elixir": reply = coach.summary
-                    case "phone reset": coach = RoyaleCoach(); plays = []; snapshot = ""; reply = "New match."
+                    case "phone reset": taps.disarm(); coach = RoyaleCoach(); plays = []; snapshot = ""; reply = "New match."
                     case "phone undo":
                         let remaining = Array(coach.history.dropLast())
                         coach = RoyaleCoach()
@@ -201,10 +216,16 @@ private actor ScreenReader {
             if coaching && Date() >= nextScan && model.backgrounded {
                 nextScan = Date().addingTimeInterval(0.4)
                 let tip = await coach.scan(model,announce:heard.isEmpty)
+                if taps.armed && heard.isEmpty {
+                    if let result = await taps.step(model,coach:coach) {
+                        callout = result
+                        break
+                    }
+                }
                 await island.show(coach.cue)
                 snapshot = coach.summary
                 plays = coach.history
-                if let tip, heard.isEmpty { callout = tip; break }
+                if let tip, heard.isEmpty && !taps.armed { callout = tip; break }
             }
             if !heard.isEmpty && -changed.timeIntervalSinceNow > 0.85 { break }
         }
@@ -280,6 +301,8 @@ struct LocalVoicePanel: View {
     let voice: LocalVoice
     let coaching: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @AppStorage("practice.enabled") private var locked = false
     var body: some View {
         NavigationStack {
             List {
@@ -294,7 +317,13 @@ struct LocalVoicePanel: View {
                     Text("Pair in Phone control first. Keep your iPhone upright. After starting, switch apps. Your mic and screen stay active for up to five minutes. Answers play aloud. Avoid sensitive screens.")
                 }
                 if coaching {
-                    Section("Royale Coach · View only") {
+                    Section("Private practice only") {
+                        Toggle("Allow automatic taps",isOn:Binding(get:{voice.allowTaps},set:{voice.allowTaps = $0}))
+                            .disabled(!voice.running || locked)
+                        if locked { Text("View-only is enabled in Clash Royale practice settings.") }
+                        Text("Only for supervised practice. In the arena say Phone auto for up to three plays in 30 seconds. Say Phone cancel to disarm. Return here before switching apps. Screen matching cannot distinguish a full-screen replay or confirm the active app.")
+                    }
+                    Section("Royale Coach") {
                         Text("Hold the Dynamic Island for a map of your half. The number is your card slot from left to right. Yellow marks a suggested spot. A dash means wait.")
                         Text("Switch to your replay. Tips play aloud when the meter and hand are readable. Red bar and enemy matches are estimates. Wait for tips to finish before speaking.")
                         if !voice.snapshot.isEmpty { Text(voice.snapshot) }
@@ -321,5 +350,8 @@ struct LocalVoicePanel: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { dismiss() }.disabled(voice.running) }
         }.interactiveDismissDisabled(voice.running)
+            .onChange(of:phase) { _,new in
+                if new == .active && model.backgrounded == false && voice.running { voice.allowTaps = false }
+            }
     }
 }
