@@ -110,7 +110,7 @@ struct RoyaleCoach {
         return note
     }
 
-    @MainActor mutating func scan(_ model:ProbeModel) async -> String? {
+    @MainActor mutating func scan(_ model:ProbeModel, announce:Bool = true) async -> String? {
         guard model.backgrounded, let f = model.latestFrame, f.metadata.orientation == .portrait,
               f.metadata.receivedAt > lastFrame, -f.metadata.receivedAt.timeIntervalSinceNow < 1 else { return nil }
         lastFrame = f.metadata.receivedAt
@@ -157,6 +157,7 @@ struct RoyaleCoach {
         defer { pendingAmount = amount }
         let urgent = defending && lastLane != lanes
         if !defending { lastLane = 0 }
+        guard announce else { return nil }
         if !enemy.isEmpty { return enemy + (urgent ? " " + tip : "") }
         guard !tip.isEmpty, pendingAmount == amount || urgent,
               urgent || (-lastTime.timeIntervalSinceNow >= 6 && (tip != lastTip || -lastTime.timeIntervalSinceNow >= 20)) else { return nil }

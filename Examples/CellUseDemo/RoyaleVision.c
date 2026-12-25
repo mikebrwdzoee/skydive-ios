@@ -164,9 +164,9 @@ int royale_arena(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int coun
                 budget--;
                 int scores[8];
                 for(int k=0;k<count;k++) scores[k]=1000000;
-                for(int j=4;j<=8;j++) for(int i=-1;i<=1;i++) {
+                for(int j=12;j<=24;j++) for(int i=-3;i<=3;i++) {
                     uint8_t patch[ROYALE_FEATURE_COUNT];
-                    if(!royale_sample(p,w,h,s,(double)mid/w+i*.012,(y+.01*j*w)/h,.08,patch)) continue;
+                    if(!royale_sample(p,w,h,s,(double)mid/w+i*.004,(y+j*w/300.0)/h,.08,patch)) continue;
                     for(int k=0;k<count;k++){
                         int d=distance(patch,bank+k*ROYALE_FEATURE_COUNT);
                         if(d<scores[k]) scores[k]=d;

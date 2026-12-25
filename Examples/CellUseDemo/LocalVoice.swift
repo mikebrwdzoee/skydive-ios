@@ -163,7 +163,14 @@ private actor ScreenReader {
                 let speech = AVSpeechUtterance(string:reply)
                 speech.voice = AVSpeechSynthesisVoice(language:"en-US")
                 speaker.speak(speech)
-                repeat { try await Task.sleep(for:.milliseconds(200)) } while speaker.isSpeaking
+                repeat {
+                    try await Task.sleep(for:.milliseconds(coaching ? 400 : 200))
+                    if coaching && model.backgrounded {
+                        _ = await coach.scan(model,announce:false)
+                        snapshot = coach.summary
+                        plays = coach.history
+                    }
+                } while speaker.isSpeaking
                 try await Task.sleep(for:.milliseconds(350))
             }
             if failures < 3 { status = "Session ended" }
@@ -189,7 +196,7 @@ private actor ScreenReader {
             try await Task.sleep(for:.milliseconds(100))
             if coaching && Date() >= nextScan && model.backgrounded {
                 nextScan = Date().addingTimeInterval(0.4)
-                let tip = await coach.scan(model)
+                let tip = await coach.scan(model,announce:heard.isEmpty)
                 snapshot = coach.summary
                 plays = coach.history
                 if let tip, heard.isEmpty { callout = tip; break }
@@ -283,7 +290,7 @@ struct LocalVoicePanel: View {
                 }
                 if coaching {
                     Section("Royale Coach · View only") {
-                        Text("Switch to your replay. Tips play aloud when the meter and hand are readable. Red bar and enemy matches are estimates. Scanning pauses during speech.")
+                        Text("Switch to your replay. Tips play aloud when the meter and hand are readable. Red bar and enemy matches are estimates. Wait for tips to finish before speaking.")
                         if !voice.snapshot.isEmpty { Text(voice.snapshot) }
                         Text("Phone coach · Phone cycle · Phone enemy Hog Rider · Phone undo · Phone reset · Phone stop")
                         Text("Estimated plays in order")

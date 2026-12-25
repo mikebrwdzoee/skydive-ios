@@ -29,6 +29,11 @@ jobs:
       - run: swift test
       - run: swift test --package-path Runtime
       - run: python3 Scripts/test-bootstrap.py
+      - name: Check local arena detection and card choices
+        run: |
+          src=Examples/CellUseDemo
+          clang -std=c11 -Wall -Wextra -Werror -I"$src" Tests/RoyaleArena.c "$src/RoyaleVision.c" -lm -o /tmp/test-arena
+          /tmp/test-arena
   ios-build:
     # Manual builds plus pushes to the dedicated practice branch in this fork.
     if: >-
