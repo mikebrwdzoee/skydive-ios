@@ -151,6 +151,15 @@ int main(){
  assert(royale_track(&img[0][0][0],W,H,W*4,expanded,16,lanes,NULL)==((1<<29)|1024));
  assert(lanes[0]==(1<<29) && lanes[1]==0);
  assert(royale_track(&img[0][0][0],W,H,W*4,expanded,17,lanes,NULL)==0);
+ uint8_t large[ROYALE_MAX_RIVALS*144]={0},matches[ROYALE_MAX_RIVALS]={0};
+ memcpy(large+255*144,bank+144,144);
+ assert(royale_scan(&img[0][0][0],W,H,W*4,large,256,lanes,details,matches)==1024);
+ assert(matches[255]==1 && lanes[1]==0);
+ memcpy(large,bank+144,144);
+ royale_scan(&img[0][0][0],W,H,W*4,large,256,lanes,details,matches);
+ assert(!matches[0] && !matches[255]);
+ assert(!royale_scan(&img[0][0][0],W,H,W*4,large,257,lanes,details,matches));
+ puts("PASS: 256 references, cross-bank ambiguity and upper bound");
  assert(check(NULL,1)==0);
  int32_t costs[]={2,4,5,3},roles[]={3,1,2,1};
  assert(royale_choice(costs,roles,8,3,2)==2);

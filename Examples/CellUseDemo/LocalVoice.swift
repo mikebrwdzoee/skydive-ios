@@ -27,7 +27,7 @@ private final class LocalMic: @unchecked Sendable {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
-        request.contextualStrings = ["scan deck", "start battle", "stop playing", "phone stop", "defend left", "defend right", "hog left", "hog right", "X-Bow left", "X-Bow right", "Evo skeletons left", "Evo skeletons right"]
+        request.contextualStrings = ["scan deck", "start battle", "start game", "stop playing", "phone stop", "defend left", "defend right", "hog left", "hog right", "X-Bow left", "X-Bow right", "Evo skeletons left", "Evo skeletons right"]
         select(request)
         return recognizer.recognitionTask(with: request) { result, error in
             let value = result?.bestTranscription.formattedString ?? ""
@@ -189,7 +189,7 @@ private actor ScreenReader {
                UserDefaults.standard.object(forKey:"royale.openGame") as? Bool != false,
                let url = URL(string:"clashroyale://") {
                 if await UIApplication.shared.open(url,options:[:]) {
-                    beginDeckScan()
+                    beginDeckScan(play:true)
                 } else { status = "Open Clash Royale and say Scan deck." }
             }
             while Date() < end && engine.isRunning {
@@ -208,12 +208,13 @@ private actor ScreenReader {
                 let reply: String
                 if let callout { reply = callout }
                 else if coaching {
+                    if !words.isEmpty { scanUntil = .distantPast }
                     switch words {
                     case "scan deck","scan my deck":
                         guard model.backgrounded, match.phase == .idle, !taps.armed else { reply = "Scan from the lobby or Decks."; break }
                         beginDeckScan()
                         reply = "Checking deck."
-                    case "start battle","start a battle":
+                    case "start battle","start a battle","start game","star game":
                         guard model.backgrounded else { reply = "Open the game first."; break }
                         guard !PracticeTaps.anchors.isEmpty else { reply = "Arena profiles missing."; break }
                         guard match.phase == .idle && !taps.armed else { continue }
@@ -231,15 +232,7 @@ private actor ScreenReader {
                             } catch { reply = "Battle button unavailable."; break }
                         }
                         guard !Task.isCancelled, model.backgrounded else { continue }
-                        coach = RoyaleCoach()
-                        scanUntil = .distantPast
-                        plays = []
-                        snapshot = ""
-                        clearReport()
-                        closeResult = true
-                        match.start(at:Date())
-                        arenaStatus = "Waiting for match · no taps during loading"
-                        status = "Finding the arena"
+                        beginMatch(&coach)
                         continue
                     case "start playing","play my deck","play my golem deck","take over","phone auto":
                         guard model.backgrounded else { reply = "Open the game first."; break }
@@ -502,7 +495,24 @@ private actor ScreenReader {
     private var menuCode:Int32 = 0
     private var lastDeck:[PracticeCard] = []
 
-    private func beginDeckScan() {
+    private func beginMatch(_ coach:inout RoyaleCoach) {
+        coach = RoyaleCoach()
+        scanUntil = .distantPast
+        plays = []
+        snapshot = ""
+        clearReport()
+        closeResult = true
+        match.start(at:Date())
+        arenaStatus = "Waiting for match · no taps during loading"
+        status = "Finding the arena"
+    }
+
+    private var playAfterScan = false
+    private var awaitingLobby = false
+
+    private func beginDeckScan(play:Bool = false) {
+        playAfterScan = play
+        awaitingLobby = false
         openedDeck = false
         menuCode = 0
         lastDeck = []
@@ -513,7 +523,7 @@ private actor ScreenReader {
     private func scanMenu(_ model:ProbeModel, coach:inout RoyaleCoach) async {
         guard Date() < scanUntil else {
             scanUntil = .distantPast
-            arenaStatus = "Deck unchanged · say Scan deck to retry"
+            arenaStatus = awaitingLobby ? "8/8 saved · automatic start expired" : "Deck unchanged · say Scan deck to retry"
             return
         }
         guard let screen = coach.cachedScreen, -coach.lastFrame.timeIntervalSinceNow < 0.75 else { return }
@@ -522,6 +532,17 @@ private actor ScreenReader {
         menuCode = code
         lastDeck = cards
         guard stable else { return }
+        if awaitingLobby {
+            guard code == 1, playAfterScan, heard.isEmpty, !PracticeTaps.anchors.isEmpty else { return }
+            // Consume before awaiting input. Never retry an uncertain queue tap.
+            playAfterScan = false
+            let result = try? await menu("start battle",model,direct:true,automatic:true)
+            guard Date() < scanUntil, model.backgrounded, !Task.isCancelled, match.phase == .idle else { return }
+            scanUntil = .distantPast
+            if result == "Button tapped." { beginMatch(&coach) }
+            else { arenaStatus = "Battle unconfirmed · automatic start stopped" }
+            return
+        }
         if code == 1 && !openedDeck {
             let result = try? await menu("show deck",model,direct:true)
             if result == "Button tapped." {
@@ -542,8 +563,13 @@ private actor ScreenReader {
             deck.save()
             coach = RoyaleCoach()
             arenaStatus = "8/8 · " + String(format:"%.1f",Double(total)/8) + " elixir · say Start battle"
-            if openedDeck {
+            if openedDeck || playAfterScan {
                 let result = try? await menu("return lobby",model,direct:true)
+                if result == "Button tapped.", playAfterScan, Date() < scanUntil {
+                    awaitingLobby = true
+                    arenaStatus = "8/8 saved · checking Battle lobby"
+                    return
+                }
                 if result != "Button tapped." { arenaStatus = "8/8 saved · return to Battle" }
             }
             scanUntil = .distantPast
@@ -551,7 +577,7 @@ private actor ScreenReader {
     }
 
     private var requestedMenu = ""
-    private func menu(_ words:String,_ model:ProbeModel,direct:Bool = false) async throws -> String {
+    private func menu(_ words:String,_ model:ProbeModel,direct:Bool = false,automatic:Bool = false) async throws -> String {
         guard !Task.isCancelled, let device = model.session else { return "Phone control unavailable." }
         if !direct && !words.hasSuffix("confirm") {
             requestedMenu = words
@@ -619,7 +645,7 @@ private actor ScreenReader {
                 guard matches.count == 1, let box = matches.first?.box else { return "No unique matching button." }
                 action = .tap(x:Double(box.midX),y:1-Double(box.midY))
             }
-            let navigating = request == "show deck" || request == "return lobby"
+            let navigating = automatic || request == "show deck" || request == "return lobby"
             try await PhoneInputDelivery.deliver(action,settleVertical:true,contextIsValid:{
                 (!navigating || (Date() < self.scanUntil && self.heard.isEmpty && self.match.phase == .idle && !self.taps.armed)) &&
                 !Task.isCancelled && model.backgrounded && model.inputReady && model.session?.id == device.id &&

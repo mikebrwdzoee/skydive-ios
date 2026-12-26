@@ -195,8 +195,8 @@ static bool rails(const uint8_t *q,int s,int d) {
     return top>=6 && bottom>=6 && ink>=12 && edges>=2;
 }
 
-static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t *bank,int count) {
-    int scores[16];
+static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t *bank,int count,uint8_t *matches) {
+    int scores[ROYALE_MAX_RIVALS];
     for(int k=0;k<count;k++) scores[k]=1000000;
     for(int j=12;j<=24;j++) for(int i=-3;i<=3;i++) {
         uint8_t patch[ROYALE_FEATURE_COUNT];
@@ -207,7 +207,9 @@ static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t
         }
     }
     int best=winner(scores,count);
-    return best>=0 && scores[best]<19*ROYALE_FEATURE_COUNT ? 4<<(best<8 ? best : best+12) : 0;
+    if(best<0 || scores[best]>=19*ROYALE_FEATURE_COUNT) return 0;
+    if(matches) matches[best]|=x<w/2 ? 1 : 2;
+    return best<16 ? 4<<(best<8 ? best : best+12) : 0;
 }
 
 static int region(int x,int y,int w,int h) {
@@ -251,9 +253,14 @@ int royale_watch(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int coun
 }
 
 int royale_track(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count,int32_t *perLane,int32_t *details) {
+    return royale_scan(p,w,h,s,bank,count,perLane,details,NULL);
+}
+
+int royale_scan(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count,int32_t *perLane,int32_t *details,uint8_t *matches) {
     if(details) {details[0]=details[1]=0;details[2]=details[3]=-1;}
     if (perLane) perLane[0]=perLane[1]=0;
-    if (!valid(p,w,h,s) || count<0 || count>16 || (count && !bank)) return 0;
+    if (!valid(p,w,h,s) || count<0 || count>(matches?ROYALE_MAX_RIVALS:16) || (count && !bank)) return 0;
+    if(matches) for(int k=0;k<count;k++) matches[k]=0;
     int mask=0, budget=12;
     int d=(w+177)/355;
     if(d<1) d=1;
@@ -298,7 +305,7 @@ int royale_track(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int coun
             }
             if (count && budget>0) {
                 budget--;
-                int sample=identify(p,w,h,s,x,y,bank,count);
+                int sample=identify(p,w,h,s,x,y,bank,count,matches);
                 mask|=sample;
                 if(perLane) perLane[lane]|=sample;
             }
@@ -318,7 +325,7 @@ int royale_track(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int coun
             mask|=region(mid,y,w,h);
             if (count && budget>0) {
                 budget--;
-                int sample=identify(p,w,h,s,mid,y,bank,count);
+                int sample=identify(p,w,h,s,mid,y,bank,count,matches);
                 mask|=sample;
                 if(perLane) perLane[mid<w/2 ? 0 : 1]|=sample;
             }

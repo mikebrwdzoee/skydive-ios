@@ -72,7 +72,7 @@ struct GlideHome: View {
         return canStart ? "Ready to connect?" : "Connect this iPhone"
     }
     private var subtitle: String {
-        if coachMode && !live.active && !account.busy && reconnect == nil { return openGame ? "Opens Clash Royale and checks your deck. Say “Start battle” in the lobby." : "Open the game and say “Scan deck” or “Start battle”." }
+        if coachMode && !live.active && !account.busy && reconnect == nil { return openGame ? "Checks all eight cards, then starts one battle in the selected mode." : "Open the game and say “Scan deck” or “Start battle”." }
         if reconnect != nil { return "Keep your iPhone upright while Crownline connects." }
         if let issue = live.issue { return issue.hint }
         if live.active { return live.quietInput || live.paused ? live.message : live.note?.text ?? live.message }
@@ -84,7 +84,7 @@ struct GlideHome: View {
         return canStart ? "Starting a session shares your screen and microphone with OpenAI." : "Set up screen sharing and touch control."
     }
     private var actionTitle: String {
-        if coachMode && !live.active && !account.busy && reconnect == nil { return openGame ? "Start Clash Royale" : "Start session" }
+        if coachMode && !live.active && !account.busy && reconnect == nil { return openGame ? "Play one battle" : "Start session" }
         if reconnect != nil { return "Cancel" }
         if live.active { return "Stop session" }
         if account.busy { return "Cancel sign-in" }
@@ -247,7 +247,7 @@ struct GlideHome: View {
                     .frame(maxWidth:320).fixedSize(horizontal:false,vertical:true).padding(.top,12)
                 if coachMode && !live.active && !account.busy && reconnect == nil {
                     loadout
-                    Toggle("Open game and scan deck",isOn:$openGame)
+                    Toggle("Open game, scan deck and play once",isOn:$openGame)
                         .font(.subheadline).frame(maxWidth:400).padding(.top,8)
                 }
                 if live.note != nil && !live.quietInput {

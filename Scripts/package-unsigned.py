@@ -39,7 +39,7 @@ require(len(resources["ArenaNext.bin"]) == 144 and len(set(resources["ArenaNext.
 for name in names[2:]:
     cards = json.loads(resources[name])
     own = name == "ArenaSamples.json"
-    require(len(cards) == 8 if own else 13 <= len(cards) <= 16, name)
+    require(len(cards) == 8 if own else 16 <= len(cards) <= 256, name)
     require(len({c["name"].strip().lower() for c in cards}) == len(cards), "duplicate names")
     for card in cards:
         require(card["name"].strip() and feature(card["feature"]), name)

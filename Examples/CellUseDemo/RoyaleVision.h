@@ -42,3 +42,9 @@ int royale_deck(const uint8_t *p,int w,int h,int stride,const uint8_t *bank,int 
 // Previous downsampled RGB frame, followed by the last tracked position.
 #define ROYALE_FLIGHT_WORDS 13839
 int royale_flight(const uint8_t *p,int w,int h,int stride,int32_t *state,int ms);
+
+// One byte per reference. Bit 0 is left, bit 1 is right. The compatibility
+// mask still carries the first sixteen references for older readers.
+#define ROYALE_MAX_RIVALS 256
+int royale_scan(const uint8_t *p,int w,int h,int stride,const uint8_t *bank,int count,
+                int32_t *perLane,int32_t *details,uint8_t *matches);
