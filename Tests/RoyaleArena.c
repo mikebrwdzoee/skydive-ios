@@ -76,6 +76,12 @@ int main(){
  assert(check(bank,1)==(4|1024));
  memcpy(bank+144,bank,144);assert(check(bank,2)==1024);
  memset(bank,0,144);assert(check(bank,2)==(8|1024));
+ uint8_t expanded[16*144]={0};
+ memcpy(expanded+15*144,bank+144,144);
+ int32_t lanes[2];
+ assert(royale_track(&img[0][0][0],W,H,W*4,expanded,16,lanes,NULL)==((1<<29)|1024));
+ assert(lanes[0]==(1<<29) && lanes[1]==0);
+ assert(royale_track(&img[0][0][0],W,H,W*4,expanded,17,lanes,NULL)==0);
  assert(check(NULL,1)==0);
  int32_t costs[]={2,4,5,3},roles[]={3,1,2,1};
  assert(royale_choice(costs,roles,8,3,2)==2);

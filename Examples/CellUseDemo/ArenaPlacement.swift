@@ -81,6 +81,7 @@ extension PracticeDeck {
                 else if n.contains("archer") { value = 95 }
                 else { value = 78 }
                 var tactical = value
+                if plan.evolved & (1 << i) != 0 && (kind == 2 || kind == 3) && !weak { tactical += 12 }
                 if weak && n.contains("archer") { tactical = 129 }
                 if !weak && (charging || threat == 2) && kind == 3 { tactical = 126 }
                 if n.contains("archer") && canSplit { tactical = 122 }
@@ -126,6 +127,9 @@ extension PracticeDeck {
             if kind == 5 && !plan.late && !plan.towers.behind && anticipated == 0 { score += 30 }
             if kind == 4 && plan.late { score += 20 }
             if follow && (kind==2 || kind==3) { score += 20 }
+            if follow && plan.evolved & (1 << i) != 0 && (kind == 2 || kind == 3) { score += 10 }
+            if !follow && plan.quiet && plan.nextCard?.lowercased() == "golem" &&
+               n == "archers" && reading.elixir >= 9 && plan.pumpUntil > Date() { score += 30 }
             if plan.supporting && follow {
                 if plan.supportCount == 0 && kind == 3 { score += 24 }
                 if plan.supportCount == 0 && n == "dragon rider" { score += 27 }

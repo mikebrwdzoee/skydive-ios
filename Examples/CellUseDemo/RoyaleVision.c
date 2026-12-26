@@ -170,8 +170,25 @@ static bool badge(const uint8_t *q,int s,int d) {
            top+bottom+left+right>=32;
 }
 
+// Compressed video blends the badge edges. Look for two red horizontal
+// rails above and below a numeral with a dark outline.
+static bool rails(const uint8_t *q,int s,int d) {
+    if(!numeral(q)) return false;
+    bool gold=q[0]<130;
+    int top=0,bottom=0,ink=0,edges=0;
+    for(int j=-5;j<=5;j++) for(int i=-4;i<=4;i++){
+        const uint8_t *b=q+j*d*s+4*i*d;
+        int r=b[2],g=b[1],blue=b[0];
+        if(abs(j)<=3) ink+=numeral(b);
+        if(r>78 && r<216 && g<94 && r>g+58 && r>blue+31 && blue>g-(gold?48:9)){
+            top+=j<=-4;bottom+=j>=4;edges+=abs(i)==4 && abs(j)<=3;
+        }
+    }
+    return top>=6 && bottom>=6 && ink>=12 && edges>=2;
+}
+
 static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t *bank,int count) {
-    int scores[8];
+    int scores[16];
     for(int k=0;k<count;k++) scores[k]=1000000;
     for(int j=12;j<=24;j++) for(int i=-3;i<=3;i++) {
         uint8_t patch[ROYALE_FEATURE_COUNT];
@@ -182,7 +199,7 @@ static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t
         }
     }
     int best=winner(scores,count);
-    return best>=0 && scores[best]<19*ROYALE_FEATURE_COUNT ? 4<<best : 0;
+    return best>=0 && scores[best]<19*ROYALE_FEATURE_COUNT ? 4<<(best<8 ? best : best+12) : 0;
 }
 
 static int region(int x,int y,int w,int h) {
@@ -228,7 +245,7 @@ int royale_watch(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int coun
 int royale_track(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count,int32_t *perLane,int32_t *details) {
     if(details) {details[0]=details[1]=0;details[2]=details[3]=-1;}
     if (perLane) perLane[0]=perLane[1]=0;
-    if (!valid(p,w,h,s) || count<0 || count>8 || (count && !bank)) return 0;
+    if (!valid(p,w,h,s) || count<0 || count>16 || (count && !bank)) return 0;
     int mask=0, budget=12;
     int d=(w+177)/355;
     if(d<1) d=1;
@@ -238,8 +255,8 @@ int royale_track(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int coun
         for (int x=w*7/100;x<w*93/100;x++) {
             if (!numeral(row+4*x) && !numeral(row+4*(x-d)) && !numeral(row+4*(x+d))) continue;
             // Tower HP labels and level icons are not troops.
-            if (y>=h*18/100 && y<h*24/100 && ((x>w/8 && x<w*29/100) || (x>w*70/100 && x<w*87/100))) continue;
-            if (!badge(row+4*x,s,d)) continue;
+            if (y>=h*15/100 && y<h*24/100 && ((x>w/8 && x<w*29/100) || (x>w*70/100 && x<w*87/100))) continue;
+            if (!badge(row+4*x,s,d) && (y<h*29/100 || !rails(row+4*x,s,d))) continue;
             // Require a vertical numeral stroke, not a round skull or glint.
             int stroke=0;
             for(int i=-3;i<=3;i++) {
@@ -247,10 +264,16 @@ int royale_track(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int coun
                 for(int j=-3;j<=3;j++) hits+=numeral(row+j*d*s+4*(x+i*d));
                 if(hits>stroke) stroke=hits;
             }
-            if(stroke<5) continue;
+            if(stroke<5 && (!numeral(row+4*x) || row[4*x]>=130 || stroke<4)) continue;
+            if (!badge(row+4*x,s,d) && row[4*x]>=130 && row[4*x+1]<220) continue;
             int k=0;
             while (k<n && (abs(bx[k]-x)>10*d || abs(by[k]-y)>8*d)) k++;
             if (k<n || n==32) continue;
+            // A compressed skull on a Barrel can resemble another level tag.
+            // Suppress a weak second mark immediately under a readable bar.
+            if(!badge(row+4*x,s,d) && n && abs(bx[n-1]-x)<9*d &&
+               y-by[n-1]>=38*d && y-by[n-1]<=60*d &&
+               troop_hp(p,w,s,bx[n-1],by[n-1],d)>=0 && troop_hp(p,w,s,x,y,d)<0) continue;
             bx[n]=x; by[n]=y; n++;
             int lane=x<w/2 ? 0 : 1;
             mask|=region(x,y,w,h);
@@ -388,7 +411,7 @@ int royale_health(const uint8_t *p,int w,int h,int s,int index,int duo) {
     int y0=blue?(duo?972:965):(duo?(right?335:360):315);
     int length=duo?89:90;
     int best=-1, amount=-1;
-    for(int y=y0-13;y<=y0+13;y++){
+    for(int y=y0-(duo?13:(blue?13:51));y<=y0+(duo?13:26);y++){
         int visible=0,level=0,gold=0;
         for(int x=-21;x<length;x++){
             const uint8_t *q=p+(y*h/1536)*s+4*((x0+x)*w/709);
@@ -405,4 +428,17 @@ int royale_health(const uint8_t *p,int w,int h,int s,int index,int duo) {
         }
     }
     return amount;
+}
+
+// Visible form cues only. Gold trim is not proof that an ability can be used.
+int royale_trim(const uint8_t *p,int w,int h,int s,int slot) {
+    if(!valid(p,w,h,s) || slot<0 || slot>3) return 0;
+    int cx=220+slot*133, purple=0,gold=0;
+    for(int y=1258;y<1293;y+=2) for(int dx=-30;dx<=30;dx+=2) {
+        const uint8_t *q=p+(y*h/1536)*s+4*((cx+dx)*w/709);
+        int b=q[0],g=q[1],r=q[2];
+        purple+=b>155 && b>g+65 && r>100 && r>g+35;
+        gold+=r>185 && g>110 && g>b+44;
+    }
+    return purple>=175 ? 2 : (gold>=100 ? 1 : 0);
 }

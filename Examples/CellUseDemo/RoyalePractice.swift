@@ -8,6 +8,7 @@ struct PracticeCard: Codable, Identifiable, Equatable, Sendable {
     var role: Int
     var feature: [UInt8]
     var alternate: [UInt8]?
+    var dimmed: [UInt8]?
 }
 
 struct PracticeDeck: Codable, Equatable, Sendable {
@@ -40,10 +41,10 @@ struct PracticeDeck: Codable, Equatable, Sendable {
         // Supply newly bundled dimmed portraits without replacing user samples.
         let defaults = Self.preset().cards
         var merged = deck
-        for (i,card) in deck.cards.enumerated() where card.alternate == nil {
-            if let sample = defaults.first(where: { $0.name.lowercased() == card.name.lowercased() }),
-               let alternate = sample.alternate, alternate.count == 144 {
-                merged.cards[i].alternate = alternate
+        for (i,card) in deck.cards.enumerated() {
+            if let sample = defaults.first(where: { $0.name.lowercased() == card.name.lowercased() }) {
+                if card.alternate == nil { merged.cards[i].alternate = sample.alternate }
+                if card.dimmed == nil { merged.cards[i].dimmed = sample.dimmed }
             }
         }
         return merged
@@ -82,6 +83,10 @@ struct PracticeDeck: Codable, Equatable, Sendable {
                 match = Int(royale_recognize(data,w,h,stride,Double(point.x),Double(point.y),
                                               bytes,variants.flatMap { $0 },Int32(cards.count)))
             }
+            if match < 0 && cards.contains(where: { $0.dimmed?.count == 144 }) {
+                let dim = cards.map { $0.dimmed?.count == 144 ? ($0.dimmed ?? $0.feature) : $0.feature }
+                match = Int(royale_match(bytes,dim.flatMap { $0 },Int32(cards.count)))
+            }
             hand.append(cards.indices.contains(match) ? cards[match] : nil)
         }
         // Avoid reporting the same reference twice when portraits are ambiguous.
@@ -115,7 +120,13 @@ struct PracticeDeck: Codable, Equatable, Sendable {
                 }
             }
         }
-        return PracticeReading(features:features,hand:hand,elixir:Int(amount),tip:tip)
+        var result = PracticeReading(features:features,hand:hand,elixir:Int(amount),tip:tip)
+        for i in hand.indices where hand[i] != nil {
+            let trim = royale_trim(data,w,h,stride,Int32(i))
+            if trim == 2 { result.evolved |= 1 << i }
+            if trim == 1 { result.gold |= 1 << i }
+        }
+        return result
     }
 }
 
@@ -124,6 +135,15 @@ struct PracticeReading {
     let hand: [PracticeCard?]
     let elixir: Int
     let tip: String?
+    var evolved = 0
+    var gold = 0
+    var labels:String {
+        hand.indices.map { i -> String in
+            guard let card = hand[i] else { return "?" }
+            let mark = (evolved & (1 << i)) != 0 ? "♦ " : ((gold & (1 << i)) != 0 ? "★ " : "")
+            return mark + card.name
+        }.joined(separator:" · ")
+    }
 }
 
 // Require two fresh, consistent observations. Never queue up old frames.
@@ -198,7 +218,7 @@ extension PracticeDeck {
               !normal.hand.indices.contains(where:{ $0 != slot && normal.hand[$0]?.id == card.id }) else { return nil }
         var hand = normal.hand
         hand[slot] = card
-        return (slot,PracticeReading(features:normal.features,hand:hand,elixir:normal.elixir,tip:nil))
+        return (slot,PracticeReading(features:normal.features,hand:hand,elixir:normal.elixir,tip:nil,evolved:normal.evolved,gold:normal.gold))
     }
     private func raised(_ normal:PracticeReading,_ high:PracticeReading,slot:Int,card:PracticeCard) -> Bool {
         let h = high.features[slot], n = normal.features[slot]

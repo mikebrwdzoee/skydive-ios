@@ -9,6 +9,7 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
     var name: String
     var feature: [UInt8]
     var id: String { name.lowercased() }
+    static func flag(_ i:Int) -> Int { 4 << (i < 8 ? i : i+12) }
     static let key = "royale.rivals.v1"
     static func load() -> [Self] {
         var result = saved()
@@ -16,7 +17,7 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
               let data = try? Data(contentsOf:url),
               let defaults = try? JSONDecoder().decode([Self].self,from:data) else { return result }
         let hidden = UserDefaults.standard.stringArray(forKey:key + ".hidden") ?? []
-        for item in defaults where item.feature.count == 144 && result.count < 8 {
+        for item in defaults where item.feature.count == 144 && result.count < 16 {
             if !hidden.contains(item.id) && !result.contains(where: { $0.id == item.id }) { result.append(item) }
         }
         return result
@@ -24,7 +25,7 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
     private static func saved() -> [Self] {
         guard let data = UserDefaults.standard.data(forKey:key),
               let items = try? JSONDecoder().decode([Self].self,from:data),
-              items.count <= 8, items.allSatisfy({ $0.feature.count == 144 && !$0.name.isEmpty }) else { return [] }
+              items.count <= 16, items.allSatisfy({ $0.feature.count == 144 && !$0.name.isEmpty }) else { return [] }
         return items
     }
 
@@ -33,16 +34,22 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
               let bytes = try? Data(contentsOf:file), bytes.count == 144 else { return [] }
         return Array(bytes)
     }()
-    static func tornadoNext(_ screen: PreparedScreen) -> Bool {
+    static func preview(_ screen: PreparedScreen, deck:PracticeDeck, hand:[PracticeCard?]) -> String? {
         let pixel = screen.buffer
-        guard !tornadoPreview.isEmpty, CVPixelBufferGetPixelFormatType(pixel) == kCVPixelFormatType_32BGRA,
-              CVPixelBufferLockBaseAddress(pixel,.readOnly) == kCVReturnSuccess else { return false }
+        guard !deck.cards.isEmpty, CVPixelBufferGetPixelFormatType(pixel) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(pixel,.readOnly) == kCVReturnSuccess else { return nil }
         defer { CVPixelBufferUnlockBaseAddress(pixel,.readOnly) }
-        guard let data = CVPixelBufferGetBaseAddress(pixel)?.assumingMemoryBound(to:UInt8.self) else { return false }
+        guard let data = CVPixelBufferGetBaseAddress(pixel)?.assumingMemoryBound(to:UInt8.self) else { return nil }
         var bytes = [UInt8](repeating:0,count:144)
         guard royale_sample(data,Int32(CVPixelBufferGetWidth(pixel)),Int32(CVPixelBufferGetHeight(pixel)),
-            Int32(CVPixelBufferGetBytesPerRow(pixel)),66.0/709,1450.0/1536,0.05,&bytes) else { return false }
-        return royale_match(bytes,tornadoPreview,1) == 0
+            Int32(CVPixelBufferGetBytesPerRow(pixel)),66.0/709,1450.0/1536,0.05,&bytes) else { return nil }
+        let index = Int(royale_match(bytes,deck.cards.flatMap(\.feature),Int32(deck.cards.count)))
+        let next:String
+        if deck.cards.indices.contains(index) { next = deck.cards[index].name }
+        else if !tornadoPreview.isEmpty && royale_match(bytes,tornadoPreview,1) == 0 &&
+            deck.cards.contains(where:{ $0.name.lowercased() == "tornado" }) { next = "Tornado" }
+        else { return nil }
+        return hand.contains(where:{ $0?.name == next }) ? nil : next
     }
     static func inspect(_ screen:PreparedScreen, samples:[Self], center:CGPoint? = nil) -> (Int,[UInt8],[Int32],[Int32]) {
         let p = screen.buffer
@@ -71,7 +78,7 @@ struct RivalEditor: View {
     @State private var name = ""
     private var clean: String { String(name.trimmingCharacters(in:.whitespacesAndNewlines).prefix(24)) }
     var body: some View {
-        Section("Enemy examples · \(samples.count)/8") {
+        Section("Enemy examples · \(samples.count)/16") {
             if let frame {
                 if let point {
                     Text("Tap the center of an enemy troop just below its red health bar on the image above.")
@@ -82,14 +89,14 @@ struct RivalEditor: View {
                         samples.append(RivalSample(name:clean,feature:feature))
                         self.point = nil
                         name = ""
-                    }.disabled(feature.isEmpty || clean.isEmpty || (samples.count >= 8 && !samples.contains { $0.id == clean.lowercased() }))
+                    }.disabled(feature.isEmpty || clean.isEmpty || (samples.count >= 16 && !samples.contains { $0.id == clean.lowercased() }))
                     Button("Cancel example") { self.point = nil }
                 } else {
                     Button("Mark enemy on image") { point = CGPoint(x:0.5,y:0.36) }
                     let mask = RivalSample.inspect(frame,samples:samples).0
                     Text(RoyaleCoach.lanes(mask))
                     ForEach(samples.indices,id:\.self) { i in
-                        if mask & (4 << i) != 0 { Text("Possible " + samples[i].name) }
+                        if mask & (RivalSample.flag(i)) != 0 { Text("Possible " + samples[i].name) }
                     }
                 }
             }
@@ -119,7 +126,7 @@ struct RoyaleCoach {
         let n = name.lowercased()
         if ["hog","hog rider","hogrider"].contains(n) { return 5 }
         if ["skeleton barrel","balloon","dragon","minion","hound","bats","phoenix","flying","mega minion","lavahound","skeleton dragons"].contains(where:{n.contains($0)}) { return 1 }
-        if ["princess","little prince","dart goblin","goblinstein","spirit empress","witch"].contains(n) { return 4 }
+        if ["ranged support","ranged group","princess","little prince","dart goblin","goblinstein","spirit empress","witch"].contains(n) { return 4 }
         if ["giant","golem","inferno","sparky","pekka","p.e.k.k.a","ram","royal giant","electro giant","mega knight","prince","cannon cart","royal recruits"].contains(where:{n.contains($0)}) { return 2 }
         if ["army","gang","goblin","skeleton","guards","spirit","barbarians","royal hogs","rascals","pigs","witch"].contains(where:{n.contains($0)}) { return 3 }
         if ["hog","knight","prince","bandit","valkyrie","musketeer","wizard","archer","executioner","hunter","bowler","monk","miner","fisherman","lumberjack","princess","firecracker","dart goblin","bomber","giant skeleton","berserker","queen","empress","little prince"].contains(where:{n.contains($0)}) { return 4 }
@@ -218,20 +225,22 @@ struct RoyaleCoach {
         visibleLanes = (mask & 3) | ((mask >> 10) & 3)
         var kinds: [Int32] = [0,0]
         for side in 0..<2 {
-            for i in samples.indices where Int(sides[side]) & (4 << i) != 0 {
+            for i in samples.indices where Int(sides[side]) & (RivalSample.flag(i)) != 0 {
                 let kind = Self.classify(samples[i].name)
                 if kind == 1 || (kinds[side] != 1 && (kind == 5 || kinds[side] == 0)) { kinds[side] = kind }
             }
         }
         plan.solo = layout == 0 || layout == 1
-        plan.nextTornado = plan.solo && RivalSample.tornadoNext(screen)
+        plan.nextCard = RivalSample.preview(screen,deck:deck,hand:reading.hand)
+        plan.nextTornado = plan.solo && plan.nextCard?.lowercased() == "tornado"
+        plan.evolved = reading.evolved
         plan.meter(reading.elixir,at:lastFrame)
         plan.track(details,at:lastFrame)
         plan.observe(mask,kinds:kinds,at:lastFrame)
         let stable = mask & previous
         previous = mask
         var enemy = ""
-        for i in samples.indices where stable & (4 << i) != 0 {
+        for i in samples.indices where stable & (RivalSample.flag(i)) != 0 {
             let name = samples[i].name
             let key = name.lowercased()
             let gap = -(seen[key] ?? Date.distantPast).timeIntervalSinceNow

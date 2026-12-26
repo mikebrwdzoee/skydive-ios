@@ -213,6 +213,30 @@ import CoreVideo
         precondition(choice([bow,electro,melee,pump]).slot == 1)
         print("PASS: pump, weak tower targeting, late escort and health-aware early interception")
         let eight = [tank,rider,bow,melee,pump,barrel,spell,electro]
+        var orders = 0
+        for a in eight.indices {
+            for b in eight.indices where b != a {
+                for c in eight.indices where c != a && c != b {
+                    for d in eight.indices where d != a && d != b && d != c {
+                        let slots = [eight[a],eight[b],eight[c],eight[d]]
+                        var defense = PushPlan()
+                        defense.weights = [:]
+                        defense.observe(2,kinds:[0,1],at:now)
+                        for amount in 0...10 {
+                            let view = PracticeReading(features:[],hand:slots.map { Optional($0) },elixir:amount,tip:nil)
+                            let move = deck.cue(view,lanes:2,threat:1,plan:defense)
+                            if move.slot == 0 { continue }
+                            let chosen = slots[move.slot-1]
+                            precondition(chosen.cost <= amount && chosen.name == move.name)
+                            precondition([bow.id,electro.id,rider.id,spell.id].contains(chosen.id))
+                        }
+                        orders += 1
+                    }
+                }
+            }
+        }
+        precondition(orders == 1680)
+        print("PASS: all 1680 hand orders against air at 0 through 10 elixir")
         var checked = 0
         for bits in 0..<256 where bits.nonzeroBitCount == 4 {
             let four = eight.indices.filter { bits & (1 << $0) != 0 }.map { eight[$0] }

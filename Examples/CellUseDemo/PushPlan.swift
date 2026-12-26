@@ -57,6 +57,8 @@ struct PushPlan {
     var outside = 0
     var solo = false
     var nextTornado = false
+    var nextCard:String?
+    var evolved = 0
     var calledHog = 0
     var callUntil = Date.distantPast
     var cycledUntil = Date.distantPast

@@ -83,7 +83,7 @@ private actor ScreenReader {
         let message = !fresh ? "Waiting for fresh frames" :
             (arenaStatus.isEmpty ? (visible ? "Watching" : "Looking for arena") : arenaStatus)
         let reading = visible ? coach.cachedRead : nil
-        let hand = reading?.hand.map { $0?.name ?? "?" }.joined(separator:" · ") ?? ""
+        let hand = (reading?.labels ?? "") + (visible ? " → " + (coach.plan.nextCard ?? "?") : "")
         let report = BattleReport(elixir:reading?.elixir ?? -1, hand:hand,
             status:String((visible ? coach.plan.towers.report + " · " + message : message).prefix(78)), played:confirmedCount,
             last:lastPlays.last ?? "", lane:visible ? coach.plan.danger : 0)
@@ -365,7 +365,7 @@ private actor ScreenReader {
                             towerRead += (i == 0 ? " · Left unit ~" : " · Right unit ~") + String(coach.plan.health[i]) + "%"
                         }
                         if reserveRead != reading.elixir { reserveRead = reading.elixir }
-                        let hand = reading.hand.map { $0?.name ?? "?" }.joined(separator:"  ·  ")
+                        let hand = reading.labels + " → Next " + (coach.plan.nextCard ?? "?")
                         if lastHand != hand { lastHand = hand }
                     }
                 }
