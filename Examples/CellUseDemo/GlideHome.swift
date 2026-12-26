@@ -71,7 +71,7 @@ struct GlideHome: View {
         return canStart ? "Ready to connect?" : "Connect this iPhone"
     }
     private var subtitle: String {
-        if coachMode && !live.active && !account.busy && reconnect == nil { return "Start a session, enable taps and say “Start battle” in the lobby." }
+        if coachMode && !live.active && !account.busy && reconnect == nil { return "Start a session and say “Start battle” in the lobby." }
         if reconnect != nil { return "Keep your iPhone upright while Crownline connects." }
         if let issue = live.issue { return issue.hint }
         if live.active { return live.quietInput || live.paused ? live.message : live.note?.text ?? live.message }

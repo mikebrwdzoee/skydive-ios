@@ -62,7 +62,7 @@ import DeviceHubMedia
         if waitingSince == nil { waitingSince = now }
         if let start = waitingSince {
             if now.timeIntervalSince(start) > 0.75 { previous = .waiting }
-            if now.timeIntervalSince(start) >= 4 { disarm(); return diagnostic + ". Taps off." }
+            if now.timeIntervalSince(start) >= 12 { disarm(); return diagnostic + ". Taps off." }
         }
         return nil
     }
@@ -85,7 +85,7 @@ import DeviceHubMedia
         invalid = 0
         next = Date()
     }
-    static func surface(_ screen:PreparedScreen) -> Int32 {
+    static func surface(_ screen:PreparedScreen, reading:PracticeReading? = nil) -> Int32 {
         let p = screen.buffer
         guard CVPixelBufferGetPixelFormatType(p) == kCVPixelFormatType_32BGRA,
               CVPixelBufferLockBaseAddress(p,.readOnly) == kCVReturnSuccess else { return -1 }
@@ -98,6 +98,10 @@ import DeviceHubMedia
                 royale_surface(base,w,h,stride,buffer.baseAddress?.advanced(by:i*432),432)
             }
             if result >= 0 { return Int32(i*2) + result }
+        }
+        if anchors.count >= 432, let reading, reading.elixir >= 0,
+           reading.hand.compactMap({ $0 }).count >= 2 {
+            return royale_solo_hud(base,w,h,stride,anchors,432)
         }
         return -1
     }
@@ -157,7 +161,8 @@ import DeviceHubMedia
         else { prepared = await renderer.prepare(frame.image,time:processed,compareWith:nil) }
         guard valid(frame.metadata.receivedAt) else { return nil }
         guard let screen = prepared else { return pause("Frame processing failed") }
-        let code = same ? coach.layout : Self.surface(screen)
+        let observed = same ? coach.cachedRead : deck.read(screen)
+        let code = same ? coach.layout : Self.surface(screen,reading:observed)
         diagnostic = Self.label(code)
         guard code >= 0 && code < 4 else { return pause(diagnostic) }
         guard profile < 0 || profile == Int(code)/2 else {
@@ -176,7 +181,7 @@ import DeviceHubMedia
             return nil
         }
         selectedSince = nil
-        guard let read = (same ? coach.cachedRead : deck.read(screen)), read.elixir >= 0 else {
+        guard let read = observed, read.elixir >= 0 else {
             previous = .waiting
             neutralFrames = 0
             diagnostic = "Waiting for elixir"
@@ -280,14 +285,15 @@ import DeviceHubMedia
                 }
                 inspected = after.metadata.receivedAt
                 guard let check = await renderer.prepare(after.image,time:after.metadata.receivedAt,compareWith:nil) else { break }
-                let phase = Self.surface(check)
+                let raised = lifted.read(check)
+                let phase = Self.surface(check,reading:raised)
                 guard valid(inspected) else { break }
                 if phase < 0 { spellFrames = 0; lastDanger = 0; continue }
                 guard phase == code || phase == code + 1 else { break }
                 let selected = spell ? (phase == code && deck.hasRaisedCard(check,slot:cue.slot-1,card:card)) : phase == code + 1
                 guard selected else { spellFrames = 0; lastDanger = 0; continue }
                 sawSelection = true
-                guard let current = lifted.read(check), current.elixir >= card.cost,
+                guard let current = raised, current.elixir >= card.cost,
                       current.hand[cue.slot-1]?.id == card.id else {
                     spellFrames = 0
                     lastDanger = 0
@@ -332,7 +338,7 @@ import DeviceHubMedia
             if sawSelection && valid(inspected), let last = model.latestFrame,
                last.metadata.receivedAt == inspected,
                let check = await renderer.prepare(last.image,time:inspected,compareWith:nil),
-               valid(inspected), Self.surface(check) == code,
+               valid(inspected), Self.surface(check,reading:deck.read(check)) == code,
                !deck.hasRaisedCard(check,slot:cue.slot-1,card:card) {
                 return recheck(cue.slot-1,card)
             }

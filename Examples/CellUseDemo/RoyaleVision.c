@@ -256,14 +256,31 @@ int royale_arena(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int coun
     return royale_watch(p,w,h,s,bank,count,NULL);
 }
 
-int royale_surface(const uint8_t *p,int w,int h,int s,const uint8_t *anchors,int bytes) {
+static int surface(const uint8_t *p,int w,int h,int s,const uint8_t *anchors,int bytes,bool alternate) {
     if (!valid(p,w,h,s) || !anchors || bytes != 3*ROYALE_FEATURE_COUNT ||
         fabs((double)h/w-1536.0/709)>0.018) return -1;
     const int px[]={65,63,356},py[]={1326,1386,1090};
-    for (int k=0;k<3;k++) {
+    for (int k=0;k<(alternate?2:3);k++) {
         uint8_t patch[ROYALE_FEATURE_COUNT];
         if(!royale_sample(p,w,h,s,px[k]/709.,py[k]/1536.,0.10,patch) ||
            royale_match(patch,anchors+k*ROYALE_FEATURE_COUNT,1)!=0) return -1;
+    }
+    if (alternate) {
+        // The king portrait changes when animated. Check the match clock,
+        // solo king level and meter independently of that artwork.
+        int white=0,dark=0,gold=0;
+        for(int y=h*130/1536;y<h*175/1536;y++) for(int x=w*600/709;x<w*700/709;x++) {
+            const uint8_t *q=p+y*s+4*x;
+            white+=q[0]>185 && q[1]>185 && q[2]>185;
+            dark+=q[0]<80 && q[1]<90 && q[2]<110;
+        }
+        for(int y=h*1144/1536;y<h*1184/1536;y++) for(int x=w*335/709;x<w*374/709;x++) {
+            const uint8_t *q=p+y*s+4*x;
+            gold+=q[2]>185 && q[1]>140 && q[0]<125;
+        }
+        double scale=(double)w*w/(709.*709.);
+        if(white<180*scale || dark<300*scale || gold<180*scale ||
+           royale_meter(p,w,h,s,190./709,685./709,1471./1536)<0) return -1;
     }
     int peak=0;
     for(int y=710*h/1536;y<=757*h/1536;y++){
@@ -275,6 +292,13 @@ int royale_surface(const uint8_t *p,int w,int h,int s,const uint8_t *anchors,int
         if(hits>peak) peak=hits;
     }
     return peak>=46 ? 1 : (peak<9 ? 0 : -1);
+}
+
+int royale_surface(const uint8_t *p,int w,int h,int s,const uint8_t *anchors,int bytes) {
+    return surface(p,w,h,s,anchors,bytes,false);
+}
+int royale_solo_hud(const uint8_t *p,int w,int h,int s,const uint8_t *anchors,int bytes) {
+    return surface(p,w,h,s,anchors,bytes,true);
 }
 
 int royale_priority(int cost,int role,int kind,int e,int reserve,int focus,int defense,int threat,int anticipated) {

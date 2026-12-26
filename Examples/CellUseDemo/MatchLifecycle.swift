@@ -3,7 +3,7 @@ import Foundation
 // One lobby request owns one match. Never tap through the opening animation.
 struct MatchLifecycle {
     enum Phase { case idle, loading, live, results }
-    enum Event: Equatable { case wait, recheck, begin, play, checkResult, stop }
+    enum Event: Equatable { case wait, begin, play, checkResult, stop }
     private(set) var phase: Phase = .idle
     private var deadline = Date.distantPast
     private var previous = Date.distantPast
@@ -23,22 +23,18 @@ struct MatchLifecycle {
         if phase == .idle { return .wait }
         if phase != .live && now > deadline { phase = .idle; return .stop }
         let fresh = (0...0.35).contains(now.timeIntervalSince(stamp))
-        // Some openings reveal a playable-looking hand before the splash.
-        // During that brief interval, losing the HUD means re-acquire it.
-        if phase == .live && now < grace && (!fresh || code < 0 || Int(code)/2 != profile/2) {
-            phase = .loading
-            profile = -1
-            missingSince = nil
-            previous = max(previous,stamp)
-            return .recheck
-        }
+        // A heartbeat is not a screen change. Keep the live state and
+        // pending placement, but never authorize input on that heartbeat.
         guard stamp > previous, fresh else { return .wait }
         let gap = stamp.timeIntervalSince(previous)
         previous = stamp
         switch phase {
         case .loading:
-            guard ready && (code == 0 || code == 2) else { profile = -1; return .wait }
-            if profile == Int(code) && gap < 0.8 {
+            guard code == 0 || code == 2 else { profile = -1; return .wait }
+            // A rotating slot may be blank on the first frame. Verify
+            // consecutive layouts and demand a readable hand on the second.
+            guard ready else { profile = Int(code); return .wait }
+            if profile == Int(code) && gap < 1.25 {
                 phase = .live
                 if grace == .distantPast {
                     grace = now.addingTimeInterval(12)
@@ -53,6 +49,7 @@ struct MatchLifecycle {
                 missingSince = nil
                 return .play
             }
+            if now < grace { return .wait }
             if missingSince == nil { missingSince = now }
             if let since = missingSince, now.timeIntervalSince(since) >= 2 {
                 phase = .results

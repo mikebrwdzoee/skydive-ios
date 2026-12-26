@@ -186,9 +186,9 @@ struct RoyaleCoach {
         cachedRead = nil
         layout = -1
         if let screen = cachedScreen {
-            layout = PracticeTaps.surface(screen)
-            plan.towers.update(screen,code:layout,time:lastFrame)
             cachedRead = deck.read(screen)
+            layout = PracticeTaps.surface(screen,reading:cachedRead)
+            plan.towers.update(screen,code:layout,time:lastFrame)
         }
         guard let screen = cachedScreen, let reading = cachedRead, reading.elixir >= 0 else {
             previousCue = .waiting

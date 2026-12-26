@@ -187,14 +187,14 @@ import CoreVideo
         }
         for t in 0..<20 { precondition(introEvent(Double(t),-1,false) == .wait) }
         precondition(introEvent(20.1,0,false) == .wait)
+        precondition(introEvent(21,0,true) == .begin)
         precondition(introEvent(21,0,true) == .wait)
-        precondition(introEvent(21,0,true) == .wait)
-        precondition(introEvent(21.05,0,true) == .begin)
+        precondition(introEvent(21.05,0,true) == .play)
         precondition(introEvent(21.1,0,true) == .play)
-        precondition(introEvent(22,-1,false) == .recheck)
+        precondition(introEvent(22,-1,false) == .wait)
         for t in 23...29 { precondition(introEvent(Double(t),-1,false) == .wait) }
-        precondition(introEvent(30,0,true) == .wait)
-        precondition(introEvent(30.3,0,true) == .begin)
+        precondition(introEvent(30,0,true) == .play)
+        precondition(introEvent(30.3,0,true) == .play)
         precondition(introEvent(30.4,0,true) == .play)
         precondition(introEvent(40,-1,false) == .wait)
         precondition(introEvent(41,0,true) == .play)
@@ -216,10 +216,22 @@ import CoreVideo
         precondition(introEvent(119,2,true) == .wait)
         precondition(introEvent(119.1,2,true) == .begin)
         precondition(cycle.tick(now:intro.addingTimeInterval(120.1),
-                               stamp:intro.addingTimeInterval(119.1),code:2,ready:true) == .recheck)
-        precondition(introEvent(121,2,true) == .wait)
-        precondition(introEvent(121.2,2,true) == .begin)
+                               stamp:intro.addingTimeInterval(119.1),code:2,ready:true) == .wait)
+        precondition(introEvent(121,2,true) == .play)
+        precondition(introEvent(121.2,2,true) == .play)
         precondition(introEvent(122,2,true) == .play)
+        cycle.start(at:intro)
+        precondition(introEvent(1,0,true) == .wait)
+        precondition(introEvent(1.1,0,true) == .begin)
+        for i in 2...10 {
+            let t = Double(i)
+            precondition(introEvent(t,-1,false) == .wait)
+            precondition(introEvent(t+0.1,0,true) == .play)
+            let old = intro.addingTimeInterval(t+0.1)
+            precondition(cycle.tick(now:old.addingTimeInterval(0.5),stamp:old,code:0,ready:true) == .wait)
+            precondition(cycle.phase == .live)
+        }
+        print("PASS: nine opening interruptions, no duplicate input or rearming")
         print("PASS: opening animation, duplicate frames, live recovery and results")
         checkTowers()
         for name in ["tap","type","launch","home","scroll","key","swipe","drag","unknown"] {
