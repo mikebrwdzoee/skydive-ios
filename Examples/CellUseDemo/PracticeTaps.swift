@@ -171,21 +171,26 @@ import DeviceHubMedia
             diagnostic = "Waiting for elixir"
             return nil
         }
-        if cue.slot == 0 { diagnostic += " · waiting for playable card" }
+        if cue.slot == 0 {
+            let known = read.hand.compactMap { $0 }.count
+            diagnostic += " · " + String(read.elixir) + " elixir · " + String(known) + "/4 cards"
+            diagnostic += coach.plan.danger != 0 ? " · defending" : (coach.plan.far != 0 ? " · distant threat" : " · waiting")
+        }
         invalid = 0
         if let check = recovery {
-            guard Date() < verifyBy else {
-                disarm()
-                return "Check the selected card. Taps off."
-            }
+            diagnostic = "Checking hand after missed play"
             let neutral = read.hand[check.slot] != nil &&
                 !deck.hasRaisedCard(screen,slot:check.slot,card:check.card)
             neutralFrames = neutral ? neutralFrames + 1 : 0
             if neutralFrames >= 2 { recovery = nil }
+            else if !neutral && Date() >= verifyBy {
+                diagnostic = "Waiting for slot " + String(check.slot+1) + " to settle"
+            }
             return nil
         }
         if let spent, let play = pendingPlay {
             let oldCard = read.hand[play.3]
+            diagnostic = "Checking " + play.0 + " placement"
             if !read.hand.contains(where:{ $0?.id == spent }) &&
                 (oldCard != nil || read.elixir <= play.4) {
                 confirmed = (play.0,play.1,play.2)
@@ -193,7 +198,9 @@ import DeviceHubMedia
                 self.spent = nil
                 retryUsed = false
             } else if Date() >= verifyBy {
-                guard let card = oldCard, card.id == spent, read.elixir > play.4 else {
+                // A rotating slot can be blank until its replacement arrives.
+                guard let card = oldCard else { return nil }
+                guard card.id == spent, read.elixir > play.4 else {
                     disarm()
                     return "Play unverified. Taps off."
                 }
@@ -297,6 +304,13 @@ import DeviceHubMedia
                 pendingPlay = (card.name,lane,coach.plan.context(card.name,defending,coach.threat),cue.slot-1,read.elixir-card.cost+1)
                 next = processed.addingTimeInterval(0.48)
                 return nil
+            }
+            if sawSelection && valid(inspected), let last = model.latestFrame,
+               last.metadata.receivedAt == inspected,
+               let check = await renderer.prepare(last.image,time:inspected,compareWith:nil),
+               valid(inspected), Self.surface(check) == code,
+               !deck.hasRaisedCard(check,slot:cue.slot-1,card:card) {
+                return recheck(cue.slot-1,card)
             }
             if !sawSelection && valid(inspected) && inspected > sent {
                 return recheck(cue.slot-1,card)

@@ -12,6 +12,17 @@ struct PushPlan {
     var pumpUntil = Date.distantPast
     var danger = 0
     var far = 0
+    private var highSince: Date?
+    private var highLast = Date.distantPast
+    var nearCap: Bool {
+        guard let start = highSince else { return false }
+        return highLast.timeIntervalSince(start) >= 1.2
+    }
+    mutating func meter(_ value:Int, at time:Date) {
+        if value < 9 { highSince = nil }
+        else if highSince == nil || time.timeIntervalSince(highLast) > 0.65 { highSince = time }
+        highLast = time
+    }
     var close = 0
     var deep = 0
     var groups = 0
@@ -93,6 +104,7 @@ struct PushPlan {
         return Int32(12*(wins-losses)/(wins+losses+4))
     }
     mutating func played(_ name:String, lane:Int, context:String) {
+        highSince = nil
         decisions.insert(context)
         let now = Date()
         let card = name.lowercased()

@@ -10,6 +10,7 @@ struct MatchLifecycle {
     private var grace = Date.distantPast
     private var profile = -1
     private var missingSince: Date?
+    private var returning = false
     private var nextCheck = Date.distantPast
 
     mutating func start(at now:Date) {
@@ -61,6 +62,19 @@ struct MatchLifecycle {
             }
             return .wait
         case .results:
+            // The result button has not been confirmed. Reacquire only
+            // the same live layout with a neutral hand on two fresh frames.
+            if ready && Int(code) == profile {
+                if returning && gap < 0.8 {
+                    returning = false
+                    missingSince = nil
+                    phase = .live
+                    return .begin
+                }
+                returning = true
+                return .wait
+            }
+            returning = false
             if now >= nextCheck {
                 nextCheck = now.addingTimeInterval(1)
                 return .checkResult

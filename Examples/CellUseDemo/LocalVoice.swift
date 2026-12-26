@@ -291,12 +291,18 @@ private actor ScreenReader {
             signal.finish()
             if coaching { model.liveFrameSignal = nil }
         }
+        func shouldPause() -> Bool {
+            if heard.isEmpty { return false }
+            if match.phase != .live { return true }
+            let words = Self.normalize(heard)
+            return ["stop","cancel","pause","manual","off"].contains { words.contains($0) }
+        }
         var nextScan = Date()
         for await _ in signals {
             try Task.checkCancellation()
             if finished || Date() >= until { break }
             if !heard.isEmpty && -changed.timeIntervalSinceNow > 0.48 { break }
-            guard coaching && model.backgrounded && heard.isEmpty else { continue }
+            guard coaching && model.backgrounded && !shouldPause() else { continue }
             if taps.armed && match.phase == .idle {
                 if let failure = taps.checkFeed(model) {
                     arenaStatus = failure
@@ -311,7 +317,7 @@ private actor ScreenReader {
                 nextScan = Date().addingTimeInterval(fast ? 0 : (match.phase == .idle ? 0.3 : 0.12))
                 let prior = coach.lastFrame
                 let tip = await coach.scan(model,announce:spokenTips && !fast)
-                guard heard.isEmpty && model.backgrounded else { continue }
+                guard !shouldPause() && model.backgrounded else { continue }
                 if coach.lastFrame > prior { scanCount += 1 }
                 let dt = -fpsStart.timeIntervalSinceNow
                 if dt >= 1 {
@@ -375,8 +381,8 @@ private actor ScreenReader {
                     if callout != nil { break }
                 }
                 guard coach.lastFrame > prior else { continue }
-                if taps.armed && heard.isEmpty {
-                    let actionReport = await taps.step(model,coach:coach,cancelled:{ Self.normalize(self.heard).contains("stop") || Self.normalize(self.heard).contains("cancel") })
+                if taps.armed && !shouldPause() {
+                    let actionReport = await taps.step(model,coach:coach,cancelled:{ shouldPause() })
                     if let play = taps.confirmed {
                         coach.plan.played(play.0,lane:play.1,context:play.2)
                         taps.confirmed = nil

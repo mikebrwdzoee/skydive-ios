@@ -11,6 +11,17 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
     var id: String { name.lowercased() }
     static let key = "royale.rivals.v1"
     static func load() -> [Self] {
+        var result = saved()
+        guard let url = Bundle.main.url(forResource:"ArenaRivals",withExtension:"json"),
+              let data = try? Data(contentsOf:url),
+              let defaults = try? JSONDecoder().decode([Self].self,from:data) else { return result }
+        let hidden = UserDefaults.standard.stringArray(forKey:key + ".hidden") ?? []
+        for item in defaults where item.feature.count == 144 && result.count < 8 {
+            if !hidden.contains(item.id) && !result.contains(where: { $0.id == item.id }) { result.append(item) }
+        }
+        return result
+    }
+    private static func saved() -> [Self] {
         guard let data = UserDefaults.standard.data(forKey:key),
               let items = try? JSONDecoder().decode([Self].self,from:data),
               items.count <= 8, items.allSatisfy({ $0.feature.count == 144 && !$0.name.isEmpty }) else { return [] }
@@ -81,7 +92,12 @@ struct RivalEditor: View {
                     }
                 }
             }
-            ForEach(samples) { item in Text(item.name) }.onDelete { samples.remove(atOffsets:$0) }
+            ForEach(samples) { item in Text(item.name) }.onDelete { indices in
+                let key = RivalSample.key + ".hidden"
+                let hidden = UserDefaults.standard.stringArray(forKey:key) ?? []
+                UserDefaults.standard.set(hidden + indices.map { samples[$0].id },forKey:key)
+                samples.remove(atOffsets:indices)
+            }
             Text("Use upright replay frames. Only trained troop appearances can match. Spells and missed plays make the cycle incomplete. Say Phone enemy followed by a name to log a missed play.")
                 .font(.footnote).foregroundStyle(.secondary)
         }.onChange(of:samples) { _,items in
@@ -103,8 +119,8 @@ struct RoyaleCoach {
         if ["hog","hog rider","hogrider"].contains(n) { return 5 }
         if ["balloon","dragon","minion","hound","bats","phoenix","flying"].contains(where:{n.contains($0)}) { return 1 }
         if ["giant","golem","inferno","sparky","pekka","ram"].contains(where:{n.contains($0)}) { return 2 }
-        if ["army","gang","goblin","skeleton","guards"].contains(where:{n.contains($0)}) { return 3 }
-        if ["hog","knight","prince","bandit","valkyrie"].contains(where:{n.contains($0)}) { return 4 }
+        if ["army","gang","goblin","skeleton","guards","ice spirit"].contains(where:{n.contains($0)}) { return 3 }
+        if ["hog","knight","prince","bandit","valkyrie","musketeer"].contains(where:{n.contains($0)}) { return 4 }
         return 0
     }
     var history = [String]()
@@ -186,11 +202,12 @@ struct RoyaleCoach {
         for side in 0..<2 {
             for i in samples.indices where Int(sides[side]) & (4 << i) != 0 {
                 let kind = Self.classify(samples[i].name)
-                if kinds[side] != 1 && kind != 0 { kinds[side] = kind }
+                if kind == 1 || (kinds[side] != 1 && (kind == 5 || kinds[side] == 0)) { kinds[side] = kind }
             }
         }
         plan.solo = layout == 0
         plan.nextTornado = plan.solo && RivalSample.tornadoNext(screen)
+        plan.meter(reading.elixir,at:lastFrame)
         plan.observe(mask,kinds:kinds,at:lastFrame)
         let stable = mask & previous
         previous = mask

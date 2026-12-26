@@ -9,7 +9,8 @@ extension PracticeDeck {
         let lanes = (lanes & 3) | plan.danger
         let defense = lanes != 0 || plan.lane != 0
         // Reserve elixir while a distant unit is still on the opponent's side.
-        if !defense && plan.far != 0 { return .waiting }
+        let capped = plan.nearCap && reading.elixir >= 9
+        if !defense && plan.far != 0 && !capped { return .waiting }
         let side = defense ? plan.defenseSide(lanes & 3) :
             (plan.hasFront ? plan.frontLane : plan.towers.pressure)
         let follow = !defense && plan.hasFront
@@ -33,7 +34,7 @@ extension PracticeDeck {
         let canSplit = oppositeNeedsCover && plan.solo && plan.close == 0 && !plan.hasFront
         // Preserve a cheap answer in the opposite lane when we have a choice.
         let cheapCover = cards.contains { $0?.name.lowercased() == "archers" && reading.elixir >= 3 }
-        if !defense && !follow && !plan.quiet && plan.startTime != nil { return .waiting }
+        if !defense && !follow && !plan.quiet && !capped && plan.startTime != nil { return .waiting }
         if !defense && !follow && intent == 2 {
             // Build a reserve before starting a push. Don't spend the eighth pip on a lone support.
             if reading.elixir < 8 { return .waiting }
@@ -91,7 +92,10 @@ extension PracticeDeck {
                 if adjusted > best { best = adjusted; index = i }
                 continue
             }
-            if kind == 4 && (reading.elixir < 10 || plan.counter) { continue }
+            // Spend on rear support while distant badges persist. A tank
+            // still needs a clear lane and no immediate defensive duty.
+            if plan.far != 0 && (kind >= 4 || candidate.cost > 5) { continue }
+            if kind == 4 && !(capped && plan.quiet) && (reading.elixir < 10 || plan.counter) { continue }
             if kind == 5 && (plan.late || reading.elixir < 9 || plan.counter) { continue }
             if kind == 5 && (plan.pumpUntil > Date() || !plan.towers.canPump || (plan.towers.behind && reading.elixir < 9)) { continue }
             if follow && kind >= 4 { continue }
@@ -162,6 +166,8 @@ extension PracticeDeck {
             }
         } else if defense {
             point = (right ? 521 : 188,839,lane + " intercept near bridge")
+        } else if plan.far != 0 {
+            point = (rearX,1100,lane + " rear response")
         } else if !plan.counter {
             point = (right ? 465 : 244,920,lane + " build support")
         } else {
