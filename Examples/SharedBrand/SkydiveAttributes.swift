@@ -1,6 +1,15 @@
 // Modified for optional view-only replay practice.
 import ActivityKit
 
+struct BattleReport: Codable, Hashable, Sendable {
+    let elixir: Int
+    let hand: String
+    let status: String
+    let played: Int
+    let last: String
+    let lane: Int
+}
+
 struct SkydiveAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var phase: Phase = .ready
@@ -8,6 +17,7 @@ struct SkydiveAttributes: ActivityAttributes {
         var turns = 0
         var issue: ControlIssue?
         var placement: ArenaCue?
+        var report: BattleReport?
         var title: String { issue?.title ?? phase.title }
         var sharingActive: Bool { phase.sharingActive }
         var feedbackNote: SessionNote? {

@@ -181,22 +181,31 @@ extension PracticeDeck {
 @MainActor final class ArenaIsland {
     private var identifier: String?
     private var last = ArenaCue.waiting
+    private var report: BattleReport?
     private var sent = Date.distantPast
     func start() -> Bool {
         var state = SkydiveAttributes.ContentState()
         state.placement = .waiting
         let activity = try? Activity.request(attributes:SkydiveAttributes(),content:ActivityContent(state:state,staleDate:nil),pushType:nil)
+        report = nil
+        sent = .distantPast
         identifier = activity?.id
         last = .waiting
         return identifier != nil
     }
-    func show(_ cue:ArenaCue) async {
-        guard let identifier, cue != last || (cue.slot != 0 && -sent.timeIntervalSinceNow > 3) else { return }
+    func show(_ cue:ArenaCue, report current:BattleReport) {
+        let elapsed = -sent.timeIntervalSinceNow
+        guard let identifier, elapsed >= 0.45,
+              cue != last || current != report || elapsed >= 3 else { return }
+        report = current
         last = cue
         sent = Date()
         var state = SkydiveAttributes.ContentState()
         state.placement = cue
-        await Self.publish(identifier,state:state,until:sent.addingTimeInterval(5))
+        state.report = current
+        let expiry = sent.addingTimeInterval(6)
+        let content = state
+        Task { await Self.publish(identifier,state:content,until:expiry) }
     }
     private nonisolated static func publish(_ id:String,state:SkydiveAttributes.ContentState,until:Date) async {
         guard let activity = Activity<SkydiveAttributes>.activities.first(where:{ $0.id == id }) else { return }

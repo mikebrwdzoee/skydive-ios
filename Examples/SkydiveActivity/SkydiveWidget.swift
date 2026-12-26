@@ -28,7 +28,7 @@ private struct Badge: View {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for:SkydiveAttributes.self) { context in
             if let cue = context.state.placement {
-                ArenaPanel(cue:context.isStale ? .waiting : cue).padding()
+                ArenaPanel(cue:context.isStale ? .waiting : cue, report:context.isStale ? nil : context.state.report).padding()
             } else {
             HStack(spacing:14) {
                 Badge(size:48,turns:context.state.turns)
@@ -54,16 +54,32 @@ private struct Badge: View {
             }
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { Badge(size:40,turns:context.state.turns) }
+                DynamicIslandExpandedRegion(.leading) {
+                    if let report = context.state.report, !context.isStale {
+                        ElixirLabel(value:report.elixir)
+                    } else { Badge(size:32,turns:context.state.turns) }
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    if let report = context.state.report {
+                        Label(String(report.played),systemImage:"checkmark.circle.fill")
+                            .font(.caption.bold()).foregroundStyle(.mint)
+                            .accessibilityLabel("Confirmed plays " + String(report.played))
+                    }
+                }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing:3) {
-                        Text("Crownline").font(.headline)
-                        Text(context.state.placement == nil ? context.state.title : "Royale Coach").font(.caption).foregroundStyle(.secondary)
+                        if context.state.placement != nil {
+                            Text("Battle report").font(.subheadline.bold())
+                            if context.isStale { Text("Waiting for frames").font(.caption2) }
+                        } else {
+                            Text("Crownline").font(.headline)
+                            Text(context.state.title).font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     if let cue = context.state.placement {
-                        ArenaPanel(cue:context.isStale ? .waiting : cue)
+                        ArenaPanel(cue:context.isStale ? .waiting : cue, report:context.isStale ? nil : context.state.report)
                     } else {
                     VStack(alignment:.leading,spacing:4) {
                         if let issue = context.state.issue {
@@ -80,7 +96,9 @@ private struct Badge: View {
                     }
                 }
             } compactLeading: {
-                Badge(size:22,turns:context.state.turns)
+                if let report = context.state.report, !context.isStale {
+                    ElixirLabel(value:report.elixir)
+                } else { Badge(size:22,turns:context.state.turns) }
             } compactTrailing: {
                 if let cue = context.state.placement {
                     Text(context.isStale ? "–" : cue.short).font(.caption.bold()).foregroundStyle(.cyan)
@@ -148,8 +166,19 @@ private struct VoiceBars: View {
     }
 }
 
+private struct ElixirLabel: View {
+    let value: Int
+    var body: some View {
+        HStack(spacing:2) {
+            Image(systemName:"drop.fill").foregroundStyle(.pink)
+            Text(value < 0 ? "–" : String(value)).monospacedDigit()
+        }.font(.caption.bold())
+    }
+}
+
 private struct ArenaPanel: View {
     let cue: ArenaCue
+    let report: BattleReport?
     var body: some View {
         HStack(spacing:14) {
             if cue.slot > 0 {
@@ -163,11 +192,27 @@ private struct ArenaPanel: View {
                     let x = CGFloat(cue.x)*w, y = CGFloat((cue.y-0.47)/0.30)*h
                     ctx.stroke(Path(ellipseIn:CGRect(x:x-7,y:y-7,width:14,height:14)),with:.color(.yellow),lineWidth:2)
                     ctx.fill(Path(ellipseIn:CGRect(x:x-3,y:y-3,width:6,height:6)),with:.color(.yellow))
-                }.frame(width:114,height:76)
+                }.frame(width:78,height:62)
             }
             VStack(alignment:.leading,spacing:3) {
-                Text(cue.label).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
-                Text(cue.location).font(.caption).lineLimit(3)
+                if let report {
+                    if cue.slot > 0 {
+                        Text(cue.label + " · " + cue.location).font(.caption.bold())
+                            .foregroundStyle(.cyan).lineLimit(1).minimumScaleFactor(0.68)
+                    }
+                    Text(verbatim:report.status).font(.caption.bold()).lineLimit(2).minimumScaleFactor(0.78)
+                    if !report.hand.isEmpty {
+                        Text(verbatim:report.hand).font(.caption2).lineLimit(1).minimumScaleFactor(0.65)
+                    }
+                    HStack(spacing:6) {
+                        Text(["Clear","Left","Right","Both"][report.lane & 3])
+                            .foregroundStyle(report.lane == 0 ? Color.secondary : Color.orange)
+                        if !report.last.isEmpty { Text("Last · " + report.last).foregroundStyle(.mint) }
+                    }.font(.caption2.bold()).lineLimit(1)
+                } else {
+                    Text(cue.label).font(.subheadline.bold())
+                    Text(cue.location).font(.caption).lineLimit(2)
+                }
             }
             Spacer(minLength:0)
         }.padding(.horizontal,6)

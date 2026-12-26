@@ -150,6 +150,12 @@ import CoreVideo
         precondition(deck.cue(poor,lanes:1,threat:1,plan:plan) == .waiting)
         precondition(deck.cue(poor,lanes:1,threat:3,plan:plan).slot == 4)
         let rider = PracticeCard(name:"Dragon rider",cost:6,role:2,feature:[])
+        plan = PushPlan()
+        plan.weights = [:]
+        plan.observe(0x51501,kinds:[1,0],at:now)
+        let airDefense = choice([tank,rider,spell,bow],1)
+        precondition(airDefense.slot == 4 && airDefense.x < 0.5)
+        print("PASS: left Balloon at full elixir selects Archers in slot four")
         let eight = [tank,rider,bow,melee,pump,barrel,spell,electro]
         var checked = 0
         for bits in 0..<256 where bits.nonzeroBitCount == 4 {

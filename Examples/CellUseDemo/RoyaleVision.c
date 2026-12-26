@@ -147,7 +147,10 @@ static bool enemy_red(const uint8_t *pixel) {
 }
 
 // Level badges remain visible on undamaged troops, before the health bar appears.
-static bool numeral(const uint8_t *q) { return q[2]>210 && q[1]>190 && q[0]>182; }
+// A boosted enemy has golden level digits inside the same ruby frame.
+static bool numeral(const uint8_t *q) {
+    return q[2]>210 && q[1]>190 && (q[0]>182 || (q[2]>235 && q[0]<130 && q[2]>q[1]+10));
+}
 static bool ruby(const uint8_t *q) {
     return q[2]>90 && q[1]<96 && q[2]>q[1]+70 && q[2]>q[0]+35 && q[0]>=q[1]+5;
 }
@@ -259,13 +262,22 @@ int royale_arena(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int coun
 static int surface(const uint8_t *p,int w,int h,int s,const uint8_t *anchors,int bytes,bool alternate) {
     if (!valid(p,w,h,s) || !anchors || bytes != 3*ROYALE_FEATURE_COUNT ||
         fabs((double)h/w-1536.0/709)>0.018) return -1;
-    const int px[]={65,63,356},py[]={1326,1386,1090};
-    for (int k=0;k<(alternate?2:3);k++) {
+    // Check the fixed rail between chat and the hand, never the moving
+    // preview. Keep the 432-byte profile format for installed decks.
+    int rail=0;
+    for(int y=1280;y<=1360;y+=8) {
+        const uint8_t *q=p+(y*h/1536)*s+4*(122*w/709);
+        rail+=q[0]>80 && q[0]>q[1]+22 && q[1]>q[2]+22;
+    }
+    if(rail<7) return -1;
+    const int px[]={65,0,356},py[]={1326,0,1090};
+    for (int k=0;k<(alternate?1:3);k+=2) {
         uint8_t patch[ROYALE_FEATURE_COUNT];
         if(!royale_sample(p,w,h,s,px[k]/709.,py[k]/1536.,0.10,patch) ||
            royale_match(patch,anchors+k*ROYALE_FEATURE_COUNT,1)!=0) return -1;
     }
     if (alternate) {
+        // Next varies with the preview portrait. Never use it in this path.
         // The king portrait changes when animated. Check the match clock,
         // solo king level and meter independently of that artwork.
         int white=0,dark=0,gold=0;
@@ -279,7 +291,17 @@ static int surface(const uint8_t *p,int w,int h,int s,const uint8_t *anchors,int
             gold+=q[2]>185 && q[1]>140 && q[0]<125;
         }
         double scale=(double)w*w/(709.*709.);
-        if(white<180*scale || dark<300*scale || gold<180*scale ||
+        // A king activation moves the level left and reveals a cyan HP bar.
+        int level=0,blue=0;
+        for(int y=h*1140/1536;y<h*1187/1536;y++) {
+            for(int x=w*274/709;x<w*438/709;x++) {
+                const uint8_t *q=p+y*s+x*4;
+                if(x<w*315/709) level+=q[2]>185 && q[1]>140 && q[0]<125;
+                else blue+=q[0]>165 && q[1]>125 && q[0]>q[2]+65;
+            }
+        }
+        bool activated=level>=160*scale && blue>=110*scale;
+        if(white<180*scale || dark<300*scale || (!activated && gold<180*scale) ||
            royale_meter(p,w,h,s,190./709,685./709,1471./1536)<0) return -1;
     }
     int peak=0;

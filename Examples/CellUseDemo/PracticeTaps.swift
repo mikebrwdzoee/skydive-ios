@@ -37,7 +37,6 @@ import DeviceHubMedia
         return settledOtherFrames >= 3
     }
     var confirmed: (String,Int,String)?
-    private var invalid = 0
     private var token = UUID()
 
     func disarm() {
@@ -73,7 +72,6 @@ import DeviceHubMedia
         profile = -1
         diagnostic = "Checking layout"
         spent = nil
-        invalid = 0
         next = Date()
     }
     static func surface(_ screen:PreparedScreen, reading:PracticeReading? = nil) -> Int32 {
@@ -105,10 +103,8 @@ import DeviceHubMedia
     private func pause(_ reason:String) -> String? {
         diagnostic = reason
         previous = .waiting
-        invalid += 1
-        if invalid < 6 { return nil }
-        disarm()
-        return reason + ". Taps off."
+        neutralFrames = 0
+        return nil
     }
     private func recheck(_ slot:Int, _ card:PracticeCard, cancelledPlay:Bool = false) -> String? {
         if !cancelledPlay && retryUsed {
@@ -183,7 +179,6 @@ import DeviceHubMedia
             diagnostic += " · " + String(read.elixir) + " elixir · " + String(known) + "/4 cards"
             diagnostic += coach.plan.danger != 0 ? " · defending" : (coach.plan.far != 0 ? " · distant threat" : " · waiting")
         }
-        invalid = 0
         if let check = recovery {
             diagnostic = "Checking hand after missed play"
             let neutral = read.hand[check.slot] != nil &&

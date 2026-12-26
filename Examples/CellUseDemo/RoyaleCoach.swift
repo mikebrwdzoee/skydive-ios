@@ -234,8 +234,10 @@ struct RoyaleCoach {
             plan.nextTornado = deck.cards.contains { $0.name.lowercased() == "tornado" }
         }
         let target = deck.cue(reading,lanes:lanes,threat:threat,anticipated:anticipated,plan:plan)
-        if target == previousCue { cue = target }
-        previousCue = target
+        if layout == 0 || layout == 2 {
+            if target == previousCue { cue = target }
+            previousCue = target
+        } else { previousCue = .waiting }
         let defending = lanes != 0
         var tip = defending ? Self.lanes(lanes) + ". " : ""
         if plan.far != 0 && lanes == 0 { tip += Self.lanes(plan.far) + " forming. " }

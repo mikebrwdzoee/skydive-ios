@@ -64,6 +64,7 @@ private actor ScreenReader {
     private(set) var snapshot = ""
     private var operation: Task<Void,Never>?
     private var nextTip = Date.distantPast
+    private var closeResult = false
     private var match = MatchLifecycle()
     private(set) var timing = ""
     private var fpsStart = Date()
@@ -74,6 +75,20 @@ private actor ScreenReader {
     private(set) var confirmedCount = 0
     private(set) var lastHand = ""
     private(set) var reserveRead = -1
+    private func updateIsland(_ coach:RoyaleCoach) {
+        let fresh = -coach.lastFrame.timeIntervalSinceNow <= 0.35
+        let visible = fresh && (coach.layout == 0 || coach.layout == 2)
+        let active = taps.armed && visible
+        let message = !fresh ? "Waiting for fresh frames" :
+            (arenaStatus.isEmpty ? (visible ? "Watching" : "Looking for arena") : arenaStatus)
+        let reading = visible ? coach.cachedRead : nil
+        let hand = reading?.hand.map { $0?.name ?? "?" }.joined(separator:" · ") ?? ""
+        let report = BattleReport(elixir:reading?.elixir ?? -1, hand:hand,
+            status:String(message.prefix(78)), played:confirmedCount,
+            last:lastPlays.last ?? "", lane:visible ? coach.plan.danger : 0)
+        island.show(active ? coach.cue : .waiting,report:report)
+    }
+
     private func clearReport() {
         lastPlays = []
         confirmedCount = 0
@@ -205,6 +220,7 @@ private actor ScreenReader {
                         plays = []
                         snapshot = ""
                         clearReport()
+                        closeResult = true
                         match.start(at:Date())
                         arenaStatus = "Waiting for match · no taps during loading"
                         status = "Finding the arena"
@@ -212,14 +228,19 @@ private actor ScreenReader {
                     case "start playing","play my deck","play my golem deck","take over","phone auto":
                         guard model.backgrounded else { reply = "Open the game first."; break }
                         guard !PracticeTaps.anchors.isEmpty else { reply = "Arena profiles missing."; break }
-                        match = MatchLifecycle()
-                        taps.arm()
-                        status = "Watching for a playable hand"
+                        guard match.phase == .idle && !taps.armed else { continue }
+                        coach = RoyaleCoach()
+                        clearReport()
+                        closeResult = false
+                        match.start(at:Date())
+                        arenaStatus = "Checking current match"
+                        status = arenaStatus
                         continue
                     case "stop playing","stop tapping","pause","stop","phone cancel", "phone manual", "phone auto off":
                         match = MatchLifecycle()
                         taps.disarm()
                         menuUntil = .distantPast
+                        arenaStatus = "Stopped"
                         reply = "Taps off."
                     case "hog left","hog right","hog rider left","hog rider right":
                         coach.plan.calledHog = words.hasSuffix("left") ? 1 : 2
@@ -270,7 +291,7 @@ private actor ScreenReader {
                     try await Task.sleep(for:.milliseconds(coaching ? 400 : 200))
                     if coaching && model.backgrounded {
                         _ = await coach.scan(model,announce:false)
-                        await island.show(coach.cue)
+                        updateIsland(coach)
                         snapshot = coach.summary
                         plays = coach.history
                     }
@@ -329,6 +350,11 @@ private actor ScreenReader {
                 let prior = coach.lastFrame
                 _ = await coach.scan(model,announce:false)
                 guard !shouldPause() && model.backgrounded else { continue }
+                defer {
+                    if coach.lastFrame > prior || -coach.lastFrame.timeIntervalSinceNow > 0.35 {
+                        updateIsland(coach)
+                    }
+                }
                 if coach.lastFrame > prior {
                     scanCount += 1
                     if let reading = coach.cachedRead, reading.elixir >= 0, coach.layout == 0 || coach.layout == 2 || match.phase == .loading {
@@ -378,7 +404,7 @@ private actor ScreenReader {
                         taps.disarm()
                         arenaStatus = "Checking for results · taps paused"
                         matchOutcome = nil
-                        if let result = try? await menu("finish battle",model,direct:true), result == "Button tapped." {
+                        if closeResult, let result = try? await menu("finish battle",model,direct:true), result == "Button tapped." {
                             match = MatchLifecycle()
                             if let won = matchOutcome, !coach.plan.decisions.isEmpty {
                                 arenaStatus = coach.plan.finish(won)
@@ -408,7 +434,6 @@ private actor ScreenReader {
                         break
                     }
                 }
-                await island.show(coach.cue)
                 snapshot = coach.summary
                 plays = coach.history
                 // Never leave the frame loop to narrate. Keep automatic
