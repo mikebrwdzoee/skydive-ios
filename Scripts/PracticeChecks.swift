@@ -213,6 +213,19 @@ import CoreVideo
         precondition(choice([bow,electro,melee,pump]).slot == 1)
         print("PASS: pump, weak tower targeting, late escort and health-aware early interception")
         let eight = [tank,rider,bow,melee,pump,barrel,spell,electro]
+        var charge = PushPlan()
+        charge.observe(2,kinds:[0,1],at:now)
+        for amount in 3...5 {
+            let view = PracticeReading(features:[],hand:[barrel,electro,tank,pump],elixir:amount,tip:nil)
+            let cue = deck.cue(view,lanes:2,threat:1,plan:charge)
+            precondition(view.hand[1]?.id == electro.id)
+            if amount < 5 {
+                precondition(view.labels.contains("Electro Dragon (+\(5-amount))") && cue == .waiting)
+            } else {
+                precondition(cue.slot == 2 && cue.name == electro.name)
+            }
+        }
+        print("PASS: dimmed hand keeps identity at 3 and 4, air response at 5")
         var orders = 0
         for a in eight.indices {
             for b in eight.indices where b != a {

@@ -9,6 +9,7 @@ struct PracticeCard: Codable, Identifiable, Equatable, Sendable {
     var feature: [UInt8]
     var alternate: [UInt8]?
     var dimmed: [UInt8]?
+    var dimmedForms: [[UInt8]]?
 }
 
 struct PracticeDeck: Codable, Equatable, Sendable {
@@ -45,6 +46,7 @@ struct PracticeDeck: Codable, Equatable, Sendable {
             if let sample = defaults.first(where: { $0.name.lowercased() == card.name.lowercased() }) {
                 if card.alternate == nil { merged.cards[i].alternate = sample.alternate }
                 if card.dimmed == nil { merged.cards[i].dimmed = sample.dimmed }
+                if card.dimmedForms == nil { merged.cards[i].dimmedForms = sample.dimmedForms }
             }
         }
         return merged
@@ -86,6 +88,17 @@ struct PracticeDeck: Codable, Equatable, Sendable {
             if match < 0 && cards.contains(where: { $0.dimmed?.count == 144 }) {
                 let dim = cards.map { $0.dimmed?.count == 144 ? ($0.dimmed ?? $0.feature) : $0.feature }
                 match = Int(royale_match(bytes,dim.flatMap { $0 },Int32(cards.count)))
+            }
+            // A grayscale Evolution and a grayscale base portrait can have
+            // different art. Resolve by identity before checking affordability.
+            if match < 0 && ok {
+                let candidates = cards.indices.filter { i in
+                    guard let forms = cards[i].dimmedForms else { return false }
+                    return forms.prefix(4).contains { ref in
+                        ref.count == 144 && royale_match(bytes,ref,1) == 0
+                    }
+                }
+                if candidates.count == 1, let i = candidates.first { match = i }
             }
             hand.append(cards.indices.contains(match) ? cards[match] : nil)
         }
@@ -141,7 +154,8 @@ struct PracticeReading {
         hand.indices.map { i -> String in
             guard let card = hand[i] else { return "?" }
             let mark = (evolved & (1 << i)) != 0 ? "♦ " : ((gold & (1 << i)) != 0 ? "★ " : "")
-            return mark + card.name
+            let need = card.cost - elixir
+            return mark + card.name + (elixir >= 0 && need > 0 ? " (+\(need))" : "")
         }.joined(separator:" · ")
     }
 }
