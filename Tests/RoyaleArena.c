@@ -44,6 +44,13 @@ static void level(int x,int y){
 }
 int main(){
  level(160,708);level(160,745);level(550,647);level(550,684);
+ int32_t counts[2], tracked[4];
+ level(160,795);
+ level(550,300);
+ royale_track(&img[0][0][0],W,H,W*4,NULL,0,counts,tracked);
+ assert(counts[0]==(3<<10) && counts[1]==(2<<10));
+ memset(img,0,sizeof img);
+ level(160,708);level(160,745);level(550,647);level(550,684);
  int both=check(NULL,0);
  assert((both&3)==3 && ((both>>16)&3)==3);
  memset(img,0,sizeof img);

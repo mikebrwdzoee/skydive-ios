@@ -34,6 +34,13 @@ extension PracticeDeck {
         let charging = defense && plan.rushing & side != 0
         let nearby = plan.close & side != 0
         let urgent = plan.deep & side != 0
+        // A Witch can still be outside the defense zone when her opposite
+        // lane is already occupied. Save the Dragon until she reaches it.
+        let other = 3 - side
+        let saveDragon = small && !urgent && !approaching && plan.lane == 0 &&
+            plan.far & other != 0 && plan.types[other-1] == PushPlan.witch &&
+            plan.covered[other-1] <= Date() && plan.electroUntil[other-1] <= Date()
+        let dragonCost = saveDragon ? (cards.compactMap { $0 }.first { $0.name.lowercased() == "electro dragon" }?.cost ?? 0) : 0
         let oppositeNeedsCover = lanes == 3 && plan.covered[2-side] <= Date()
         let chain = defense && crowd && nearby && plan.electroUntil[side-1] > Date()
         let canSplit = oppositeNeedsCover && plan.solo && plan.close == 0 && !plan.hasFront
@@ -51,7 +58,7 @@ extension PracticeDeck {
         for (i,entry) in cards.enumerated() {
             guard let candidate = entry else { continue }
             let n = candidate.name.lowercased()
-            if candidate.cost > reading.elixir { continue }
+            if candidate.cost + dragonCost > reading.elixir { continue }
             if small && (candidate.cost > 3 || n == "tornado") { continue }
             if n == "tornado" || n == "barbarian barrel" {
                 guard defense && (nearby || cycle) else { continue }

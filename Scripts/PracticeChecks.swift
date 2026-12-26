@@ -220,12 +220,33 @@ import CoreVideo
             plan.badgeCounts = [3,3]
             var kinds = [PushPlan.skeletons,PushPlan.skeletons]
             kinds[witchLane-1] = PushPlan.witch
+            let skirmish = opposite | (opposite << 16) | (witchLane << 14)
+            plan.observe(skirmish,kinds:kinds,at:now)
+            let defenseHand: [PracticeCard?] = [electro,barrel,bow,tank]
+            func defend(_ amount:Int) -> ArenaCue {
+                let read = PracticeReading(features:[],hand:defenseHand,elixir:amount,tip:nil)
+                let side = plan.defenseSide(plan.danger)
+                return deck.cue(read,lanes:plan.danger,threat:plan.types[side-1],plan:plan)
+            }
+            precondition(defend(6) == .waiting)
+            precondition(defend(7).name == "Barbarian Barrel")
+            plan.observe(skirmish | (opposite << 18),kinds:kinds,at:now)
+            precondition(defend(6).name == "Barbarian Barrel")
+            plan.observe(opposite | (witchLane << 10),kinds:kinds,at:now.addingTimeInterval(0.3))
+            let interceptWitch = defend(5)
+            precondition(interceptWitch.slot == 1 && (interceptWitch.x < 0.5) == (witchLane == 1))
+            plan = PushPlan()
+            plan.badgeCounts = [3,3]
             plan.observe(3 | (3 << 16) | (opposite << 12),kinds:kinds,at:now)
             precondition(plan.defenseSide(3) == witchLane)
             let answer = choice([bow,electro,barrel,tank],PushPlan.witch)
             precondition(answer.slot == 2 && (answer.x < 0.5) == (witchLane == 1))
             plan.observe(3,kinds:[PushPlan.skeletons,PushPlan.skeletons],at:now.addingTimeInterval(0.4))
             precondition(plan.types[witchLane-1] == PushPlan.witch)
+            kinds[witchLane-1] = 1
+            plan.observe(3,kinds:kinds,at:now.addingTimeInterval(0.5))
+            plan.observe(3,kinds:[0,0],at:now.addingTimeInterval(0.6))
+            precondition(plan.types[witchLane-1] == 1)
             plan = PushPlan()
             plan.badgeCounts = [3,3]
             plan.observe(opposite | (opposite << 16),kinds:[7,7],at:now)

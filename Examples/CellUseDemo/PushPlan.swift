@@ -94,6 +94,10 @@ struct PushPlan {
             if time < farUntil[i] { far |= bit }
             if time < seenUntil[i] { danger |= bit }
             if kinds[i] == Self.witch { witchUntil[i] = time.addingTimeInterval(1.6) }
+            // A confirmed replacement must survive the next missed frame.
+            if kinds[i] != 0 && kinds[i] != Self.witch && kinds[i] != Self.skeletons {
+                witchUntil[i] = .distantPast
+            }
             if time < witchUntil[i] && (kinds[i] == Self.skeletons || kinds[i] == 0) {
                 types[i] = Self.witch
                 knownUntil[i] = witchUntil[i]
