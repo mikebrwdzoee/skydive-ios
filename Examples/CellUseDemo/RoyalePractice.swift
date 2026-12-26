@@ -44,7 +44,11 @@ struct PracticeDeck: Codable, Equatable, Sendable {
         let defaults = Self.preset().cards
         var merged = deck
         for (i,card) in deck.cards.enumerated() {
-            if let sample = defaults.first(where: { $0.name.lowercased() == card.name.lowercased() }) {
+            if card.name.lowercased() == "dragon rider",
+               defaults.contains(where: { $0.name == "Spirit Empress" && ($0.id == card.id || $0.feature == card.feature) }) {
+                merged.cards[i].name = "Spirit Empress"
+            }
+            if let sample = defaults.first(where: { $0.name.lowercased() == merged.cards[i].name.lowercased() }) {
                 if card.alternate == nil { merged.cards[i].alternate = sample.alternate }
                 if card.dimmed == nil { merged.cards[i].dimmed = sample.dimmed }
                 if card.ground == nil { merged.cards[i].ground = sample.ground }
@@ -259,5 +263,37 @@ extension PracticeDeck {
             return min(main,distance(alternate))
         }
         return error(h) + 144*4 < error(n)
+    }
+}
+
+extension PracticeDeck {
+    // Preserve the user's battle samples. Deck portraits are used only to
+    // identify cards, never as replacements for dimmed hand portraits.
+    func inspectMenu(_ screen:PreparedScreen) -> (Int32,[PracticeCard]) {
+        let pixel = screen.buffer
+        guard CVPixelBufferGetPixelFormatType(pixel) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(pixel,.readOnly) == kCVReturnSuccess else { return (0,[]) }
+        defer { CVPixelBufferUnlockBaseAddress(pixel,.readOnly) }
+        guard let data = CVPixelBufferGetBaseAddress(pixel)?.assumingMemoryBound(to:UInt8.self) else { return (0,[]) }
+        let w = Int32(CVPixelBufferGetWidth(pixel)), h = Int32(CVPixelBufferGetHeight(pixel))
+        let stride = Int32(CVPixelBufferGetBytesPerRow(pixel))
+        let code = royale_menu(data,w,h,stride)
+        guard code == 2 else { return (code,[]) }
+        var known = cards
+        for card in Self.preset().cards where !known.contains(where: {
+            $0.id == card.id || $0.name.lowercased() == card.name.lowercased()
+        }) { known.append(card) }
+        guard (8...16).contains(known.count), known.allSatisfy({ $0.feature.count == 144 }) else { return (code,[]) }
+        var bank = [UInt8]()
+        for card in known {
+            bank += card.feature
+            if let alt = card.alternate, alt.count == 144 { bank += alt }
+            else { bank += card.feature }
+        }
+        var slots = [Int32](repeating:-1,count:8)
+        guard royale_deck(data,w,h,stride,bank,Int32(known.count),&slots) == 8 else { return (code,[]) }
+        let result = slots.map { known[Int($0)] }
+        guard Set(result.map { $0.name.lowercased() }).count == 8 else { return (code,[]) }
+        return (code,result)
     }
 }

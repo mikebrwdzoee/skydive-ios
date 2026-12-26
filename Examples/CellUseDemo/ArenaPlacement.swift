@@ -145,7 +145,7 @@ extension PracticeDeck {
                n == "archers" && reading.elixir >= 9 && plan.pumpUntil > Date() { score += 30 }
             if plan.supporting && follow {
                 if plan.supportCount == 0 && kind == 3 { score += 24 }
-                if plan.supportCount == 0 && n == "dragon rider" { score += 27 }
+                if plan.supportCount == 0 && (n == "dragon rider" || (n == "spirit empress" && candidate.cost >= 6)) { score += 27 }
                 if plan.supportCount > 0 && kind == 1 && plan.frontAge >= 9 { score += 42 }
                 if plan.supportCount >= 2 && n == "archers" { score += 52 }
             }
@@ -270,3 +270,4 @@ extension PracticeDeck {
 }
 
 #endif
+

@@ -453,3 +453,42 @@ int royale_trim(const uint8_t *p,int w,int h,int s,int slot) {
     }
     return purple>=175 ? 2 : (gold>=100 ? 1 : 0);
 }
+
+// Calibrated portrait layout. Positive menu codes never mean battle input.
+int royale_menu(const uint8_t *p,int w,int h,int stride) {
+    if (!valid(p,w,h,stride) || fabs((double)h/w-1536.0/709)>0.018) return 0;
+    const int points[][2]={{259,1186},{452,1186},{263,1271},{450,1271},
+                           {117,216},{311,222},{370,1520},{438,1516}};
+    int mask=0;
+    for(int i=0;i<8;i++) {
+        const uint8_t *q=p+(points[i][1]*h/1536)*stride+4*(points[i][0]*w/709);
+        if(q[2]>170 && q[1]>75 && q[1]<230 && q[0]<125 && q[2]>q[1]+18) mask|=1<<i;
+    }
+    if ((mask&0xcf)==15) return 1;
+    return mask==0xf0 ? 2 : 0;
+}
+
+// Each reference has a regular and alternate portrait. Compare both
+// before choosing a winner, so an ambiguous slot never changes the deck.
+int royale_deck(const uint8_t *p,int w,int h,int stride,const uint8_t *bank,int count,int32_t *slots) {
+    if (!valid(p,w,h,stride) || !bank || !slots || count<8 || count>16) return 0;
+    int used=0;
+    for (int i=0;i<8;i++) {
+        int scores[16];
+        for (int k=0;k<count;k++) scores[k]=1000000;
+        for (int dy=-4;dy<=4;dy+=4) for(int dx=-4;dx<=4;dx+=4) {
+            uint8_t sample[144];
+            double x=(96+171*(i%4)+dx)/709.0,y=(514+276*(i/4)+dy)/1536.0;
+            if (!royale_sample(p,w,h,stride,x,y,83.0/709,sample)) continue;
+            for (int k=0;k<count*2;k++) {
+                int d=distance(sample,bank+144*k);
+                if(d<scores[k/2]) scores[k/2]=d;
+            }
+        }
+        int k=winner(scores,count);
+        if(k<0 || (used & (1<<k))) return 0;
+        used|=1<<k;
+        slots[i]=k;
+    }
+    return 8;
+}

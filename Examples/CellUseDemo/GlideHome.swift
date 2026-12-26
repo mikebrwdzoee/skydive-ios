@@ -44,6 +44,7 @@ struct GlideHome: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var textSize
 
+    @AppStorage("royale.openGame") private var openGame = true
     @State private var deckOpen = false
     private let ink = Color.white
     private let gold = Color(red:1,green:0.81,blue:0.32)
@@ -71,7 +72,7 @@ struct GlideHome: View {
         return canStart ? "Ready to connect?" : "Connect this iPhone"
     }
     private var subtitle: String {
-        if coachMode && !live.active && !account.busy && reconnect == nil { return "Automatic placement and voice tips are included. Say “Start battle” in the lobby." }
+        if coachMode && !live.active && !account.busy && reconnect == nil { return openGame ? "Opens Clash Royale and checks your deck. Say “Start battle” in the lobby." : "Open the game and say “Scan deck” or “Start battle”." }
         if reconnect != nil { return "Keep your iPhone upright while Crownline connects." }
         if let issue = live.issue { return issue.hint }
         if live.active { return live.quietInput || live.paused ? live.message : live.note?.text ?? live.message }
@@ -83,7 +84,7 @@ struct GlideHome: View {
         return canStart ? "Starting a session shares your screen and microphone with OpenAI." : "Set up screen sharing and touch control."
     }
     private var actionTitle: String {
-        if coachMode && !live.active && !account.busy && reconnect == nil { return "Start session" }
+        if coachMode && !live.active && !account.busy && reconnect == nil { return openGame ? "Start Clash Royale" : "Start session" }
         if reconnect != nil { return "Cancel" }
         if live.active { return "Stop session" }
         if account.busy { return "Cancel sign-in" }
@@ -244,7 +245,11 @@ struct GlideHome: View {
                     .animation(reduceMotion ? nil : .easeInOut(duration:0.2),value:subtitle)
                     .font(.body).lineSpacing(3).foregroundStyle(ink.opacity(0.73))
                     .frame(maxWidth:320).fixedSize(horizontal:false,vertical:true).padding(.top,12)
-                if coachMode && !live.active && !account.busy && reconnect == nil { loadout }
+                if coachMode && !live.active && !account.busy && reconnect == nil {
+                    loadout
+                    Toggle("Open game and scan deck",isOn:$openGame)
+                        .font(.subheadline).frame(maxWidth:400).padding(.top,8)
+                }
                 if live.note != nil && !live.quietInput {
                     Button("Read full message") {
                         if let saved = inbox.items.first, saved.note == live.note { inbox.open(saved.id) }

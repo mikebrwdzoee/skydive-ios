@@ -1,5 +1,6 @@
 // Local alternative to the cloud session. Generated replies never become input.
 import SwiftUI
+import UIKit
 @preconcurrency import Speech
 @preconcurrency import AVFoundation
 import Vision
@@ -26,7 +27,7 @@ private final class LocalMic: @unchecked Sendable {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
-        request.contextualStrings = ["start battle", "stop playing", "phone stop", "defend left", "defend right", "hog left", "hog right"]
+        request.contextualStrings = ["scan deck", "start battle", "stop playing", "phone stop", "defend left", "defend right", "hog left", "hog right"]
         select(request)
         return recognizer.recognitionTask(with: request) { result, error in
             let value = result?.bestTranscription.formattedString ?? ""
@@ -111,6 +112,7 @@ private actor ScreenReader {
     private var pending: (label:String, box:CGRect, until:Date)?
 
     func cancelMatch() {
+        scanUntil = .distantPast
         if match.phase != .idle || taps.armed { status = "Control ended · say Start battle in the game to resume" }
         taps.disarm()
         match = MatchLifecycle()
@@ -183,6 +185,13 @@ private actor ScreenReader {
             let end = coaching ? Date.distantFuture : Date().addingTimeInterval(300)
             var failures = 0
             status = coaching ? (available ? "Ready. Switch apps and hold the Dynamic Island for the map." : "Live Activity unavailable. Voice tips only.") : "Listening. Switch to your app now."
+            if coaching && !model.backgrounded && !Task.isCancelled,
+               UserDefaults.standard.object(forKey:"royale.openGame") as? Bool != false,
+               let url = URL(string:"clashroyale://") {
+                if await UIApplication.shared.open(url,options:[:]) {
+                    beginDeckScan()
+                } else { status = "Open Clash Royale and say Scan deck." }
+            }
             while Date() < end && engine.isRunning {
                 try Task.checkCancellation()
                 let began = Date()
@@ -200,6 +209,10 @@ private actor ScreenReader {
                 if let callout { reply = callout }
                 else if coaching {
                     switch words {
+                    case "scan deck","scan my deck":
+                        guard model.backgrounded, match.phase == .idle, !taps.armed else { reply = "Scan from the lobby or Decks."; break }
+                        beginDeckScan()
+                        reply = "Checking deck."
                     case "start battle","start a battle":
                         guard model.backgrounded else { reply = "Open the game first."; break }
                         guard !PracticeTaps.anchors.isEmpty else { reply = "Arena profiles missing."; break }
@@ -219,6 +232,7 @@ private actor ScreenReader {
                         }
                         guard !Task.isCancelled, model.backgrounded else { continue }
                         coach = RoyaleCoach()
+                        scanUntil = .distantPast
                         plays = []
                         snapshot = ""
                         clearReport()
@@ -231,6 +245,7 @@ private actor ScreenReader {
                         guard model.backgrounded else { reply = "Open the game first."; break }
                         guard !PracticeTaps.anchors.isEmpty else { reply = "Arena profiles missing."; break }
                         guard match.phase == .idle && !taps.armed else { continue }
+                        scanUntil = .distantPast
                         coach = RoyaleCoach()
                         clearReport()
                         closeResult = false
@@ -242,6 +257,7 @@ private actor ScreenReader {
                         match = MatchLifecycle()
                         taps.disarm()
                         menuUntil = .distantPast
+                        scanUntil = .distantPast
                         arenaStatus = "Stopped"
                         reply = "Taps off."
                     case "hog left","hog right","hog rider left","hog rider right":
@@ -258,6 +274,7 @@ private actor ScreenReader {
                         taps.disarm()
                         reply = coach.plan.finish(words.hasSuffix("won"))
                         coach = RoyaleCoach()
+                        scanUntil = .distantPast
                         plays = []
                         snapshot = ""
                     case "play two v two","play 2v2","play 2 versus 2","play 2v 2","play 2 v2","play two on two","play 2 v 2","play two versus two","quick match","finish battle","leave results","confirm","phone confirm","play again","open events":
@@ -358,6 +375,13 @@ private actor ScreenReader {
                     }
                 }
                 if coach.lastFrame > prior {
+                    if scanUntil != .distantPast && match.phase == .idle && !taps.armed {
+                        if (0..<4).contains(coach.layout) { scanUntil = .distantPast }
+                        else {
+                            await scanMenu(model,coach:&coach)
+                            continue
+                        }
+                    }
                     scanCount += 1
                     if let reading = coach.cachedRead, reading.elixir >= 0, (0..<4).contains(coach.layout) || match.phase == .loading {
                         towerRead = coach.plan.towers.report
@@ -470,6 +494,59 @@ private actor ScreenReader {
             .filter { !$0.isEmpty }.joined(separator:" ")
     }
 
+    private var scanUntil = Date.distantPast
+    private var openedDeck = false
+    private var menuCode:Int32 = 0
+    private var lastDeck:[PracticeCard] = []
+
+    private func beginDeckScan() {
+        openedDeck = false
+        menuCode = 0
+        lastDeck = []
+        scanUntil = Date().addingTimeInterval(35)
+        arenaStatus = "Looking for lobby or Decks"
+    }
+
+    private func scanMenu(_ model:ProbeModel, coach:inout RoyaleCoach) async {
+        guard Date() < scanUntil else {
+            scanUntil = .distantPast
+            arenaStatus = "Deck unchanged · say Scan deck to retry"
+            return
+        }
+        guard let screen = coach.cachedScreen, -coach.lastFrame.timeIntervalSinceNow < 0.75 else { return }
+        let (code,cards) = coach.deck.inspectMenu(screen)
+        let stable = menuCode == code && cards == lastDeck
+        menuCode = code
+        lastDeck = cards
+        guard stable else { return }
+        if code == 1 && !openedDeck {
+            let result = try? await menu("show deck",model,direct:true)
+            if result == "Button tapped." {
+                openedDeck = true
+                arenaStatus = "Reading eight cards"
+            }
+        } else if code == 2 {
+            guard cards.count == 8 else {
+                arenaStatus = "Unknown card · saved deck unchanged"
+                return
+            }
+            var deck = coach.deck
+            deck.cards = cards
+            let total = cards.reduce(0) { $0 + $1.cost }
+            let heavy = cards.contains { ["golem","giant"].contains($0.name.lowercased()) }
+            deck.intent = heavy ? 2 : (total <= 25 ? 3 : 1)
+            deck.reserve = heavy ? 2 : 3
+            deck.save()
+            coach = RoyaleCoach()
+            arenaStatus = "8/8 · " + String(format:"%.1f",Double(total)/8) + " elixir · say Start battle"
+            if openedDeck {
+                let result = try? await menu("return lobby",model,direct:true)
+                if result != "Button tapped." { arenaStatus = "8/8 saved · return to Battle" }
+            }
+            scanUntil = .distantPast
+        }
+    }
+
     private var requestedMenu = ""
     private func menu(_ words:String,_ model:ProbeModel,direct:Bool = false) async throws -> String {
         guard !Task.isCancelled, let device = model.session else { return "Phone control unavailable." }
@@ -495,7 +572,15 @@ private actor ScreenReader {
             let battle = lines.filter { Self.normalize($0.text) == "battle" && (0.70...0.85).contains(1 - $0.box.midY) && abs($0.box.midX - 0.5) < 0.15 }
             var action:PhoneAction
             var again = false
-            if two && home && !opened && battle.count == 1 {
+            if request == "show deck" {
+                guard home, battle.count == 1, menuCode == 1, Date() < scanUntil, heard.isEmpty else { return "Check lobby." }
+                action = .tap(x:0.25,y:0.94)
+            } else if request == "return lobby" {
+                guard menuCode == 2, Date() < scanUntil, heard.isEmpty,
+                      labels.contains("decks"), labels.contains("collection"),
+                      labels.joined(separator:" ").contains("deck wizard") else { return "Return to Battle." }
+                action = .tap(x:0.58,y:0.94)
+            } else if two && home && !opened && battle.count == 1 {
                 action = .tap(x:0.79,y:0.80)
                 opened = true
                 again = true
@@ -531,7 +616,9 @@ private actor ScreenReader {
                 guard matches.count == 1, let box = matches.first?.box else { return "No unique matching button." }
                 action = .tap(x:Double(box.midX),y:1-Double(box.midY))
             }
+            let navigating = request == "show deck" || request == "return lobby"
             try await PhoneInputDelivery.deliver(action,settleVertical:true,contextIsValid:{
+                (!navigating || (Date() < self.scanUntil && self.heard.isEmpty && self.match.phase == .idle && !self.taps.armed)) &&
                 !Task.isCancelled && model.backgrounded && model.inputReady && model.session?.id == device.id &&
                 model.latestFrame?.metadata.orientation == .portrait && -frame.metadata.receivedAt.timeIntervalSinceNow < 1.35
             },send:{ event in
@@ -649,7 +736,7 @@ struct LocalVoicePanel: View {
                         Button(coaching ? "Start session" : "Start on-device voice") { voice.start(model,coaching:coaching) }
                     }
                 } footer: {
-                    Text("Pair in Phone control first. Keep your iPhone upright. After starting, switch apps. In coach mode your mic and screen stay active until stopped or interrupted. Answers play aloud. Avoid sensitive screens.")
+                    Text("Pair in Phone control first. Keep your iPhone upright. Royale Coach can open Clash Royale and check Decks. Say Scan deck to retry. In coach mode your mic and screen stay active until stopped or interrupted. Answers play aloud. Avoid sensitive screens.")
                 }
                 if coaching {
                     Section {

@@ -42,7 +42,32 @@ static void level(int x,int y){
   q[0]=white?255:62; q[1]=white?255:20; q[2]=white?255:143;
  }
 }
+static void test_deck(void) {
+ uint8_t bank[8*288];
+ int32_t slots[8];
+ unsigned seed=44;
+ for(int i=0;i<8;i++){
+  double x=(96+171*(i%4))/709.0,y=(514+276*(i/4))/1536.0;
+  for(int j=0;j<8;j++)for(int k=0;k<6;k++)for(int c=0;c<3;c++){
+   seed=1664525u*seed+1013904223u;
+   for(int v=-7;v<=7;v++)for(int u=-7;u<=7;u++)
+    img[(int)(y*H+(j-3.5)*(83.0/709)*W/6)+v][(int)(x*W+(k-2.5)*(83.0/709)*W/6)+u][c]=seed>>24;
+  }
+  assert(royale_sample(&img[0][0][0],W,H,W*4,x,y,83.0/709,bank+(7-i)*288));
+  memcpy(bank+(7-i)*288+144,bank+(7-i)*288,144);
+ }
+ assert(royale_deck(&img[0][0][0],W,H,W*4,bank,8,slots)==8);
+ for(int i=0;i<8;i++) assert(slots[i]==7-i);
+ memset(bank,0,144);
+ assert(royale_deck(&img[0][0][0],W,H,W*4,bank,8,slots)==8);
+ memcpy(bank,bank+288,288);
+ assert(!royale_deck(&img[0][0][0],W,H,W*4,bank,8,slots));
+ memset(img,0,sizeof img);
+ assert(!royale_deck(&img[0][0][0],W,H,W*4,bank,8,slots));
+ puts("PASS: eight deck slots, ambiguous card and blank screen");
+}
 int main(){
+ test_deck();
  level(160,708);level(160,745);level(550,647);level(550,684);
  int32_t counts[2], tracked[4];
  level(160,795);

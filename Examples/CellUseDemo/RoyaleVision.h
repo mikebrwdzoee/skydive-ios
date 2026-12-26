@@ -32,3 +32,9 @@ int royale_health(const uint8_t *p,int w,int h,int s,int index,int duo);
 int royale_track(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count,int32_t *perLane,int32_t *details);
 
 int royale_trim(const uint8_t *p,int w,int h,int s,int slot);
+
+// 1 lobby, 2 Decks, 0 unknown.
+int royale_menu(const uint8_t *p,int w,int h,int stride);
+// Bank contains two 144-byte samples per card.
+// Two rows of four known portraits. Returns zero unless every slot is unique.
+int royale_deck(const uint8_t *p,int w,int h,int stride,const uint8_t *bank,int count,int32_t *slots);
