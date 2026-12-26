@@ -200,7 +200,33 @@ static int region(int x,int y,int w,int h) {
     return mask;
 }
 
+// A red level badge anchors the bar. Require a continuous pink run
+// followed by a dark remainder on multiple rows. No bar means unknown.
+static int troop_hp(const uint8_t *p,int w,int s,int x,int y,int d) {
+    if(x+28*d>=w) return -1;
+    int sum=0,rows=0;
+    for(int j=-2;j<=3;j++) {
+        int filled=0,empty=0;
+        for(int i=6;i<25;i++) {
+            const uint8_t *q=p+(y+j*d)*s+(x+i*d)*4;
+            int b=q[0],g=q[1],r=q[2];
+            if(!empty && r>=175 && r>g+42 && b>g+8 && b>65) filled++;
+            else if(filled && r>=48 && r<=145 && g<=78 && r>g+20 && b>=g+5 && b<120) empty++;
+        }
+        if(filled>=1 && filled+empty>=17 && empty>=1) {
+            rows++;
+            sum+=100*filled/(filled+empty);
+        }
+    }
+    return rows>=2 ? sum/rows : -1;
+}
+
 int royale_watch(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count,int32_t *perLane) {
+    return royale_track(p,w,h,s,bank,count,perLane,NULL);
+}
+
+int royale_track(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count,int32_t *perLane,int32_t *details) {
+    if(details) {details[0]=details[1]=0;details[2]=details[3]=-1;}
     if (perLane) perLane[0]=perLane[1]=0;
     if (!valid(p,w,h,s) || count<0 || count>8 || (count && !bank)) return 0;
     int mask=0, budget=12;
@@ -209,17 +235,29 @@ int royale_watch(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int coun
     int bx[32],by[32],n=0,seen=0;
     for (int y=h*15/100;y<h*68/100;y++) {
         const uint8_t *row=p+y*s;
-        for (int x=w/10;x<9*w/10;x++) {
+        for (int x=w*7/100;x<w*93/100;x++) {
             if (!numeral(row+4*x) && !numeral(row+4*(x-d)) && !numeral(row+4*(x+d))) continue;
             // Tower HP labels and level icons are not troops.
-            if (y<h*25/100 && ((x>w/8 && x<w*29/100) || (x>w*70/100 && x<w*87/100))) continue;
+            if (y>=h*18/100 && y<h*24/100 && ((x>w/8 && x<w*29/100) || (x>w*70/100 && x<w*87/100))) continue;
             if (!badge(row+4*x,s,d)) continue;
+            // Require a vertical numeral stroke, not a round skull or glint.
+            int stroke=0;
+            for(int i=-3;i<=3;i++) {
+                int hits=0;
+                for(int j=-3;j<=3;j++) hits+=numeral(row+j*d*s+4*(x+i*d));
+                if(hits>stroke) stroke=hits;
+            }
+            if(stroke<5) continue;
             int k=0;
-            while (k<n && (abs(bx[k]-x)>8*d || abs(by[k]-y)>8*d)) k++;
+            while (k<n && (abs(bx[k]-x)>10*d || abs(by[k]-y)>8*d)) k++;
             if (k<n || n==32) continue;
             bx[n]=x; by[n]=y; n++;
             int lane=x<w/2 ? 0 : 1;
             mask|=region(x,y,w,h);
+            if(details && y*1000/h>details[lane] && (details[lane+2]<0 || troop_hp(p,w,s,x,y,d)>=0)) {
+                details[lane]=y*1000/h;
+                details[lane+2]=troop_hp(p,w,s,x,y,d);
+            }
             if (y>=h*295/1000) {
                 if (seen & (1<<lane)) mask|=1<<(16+lane);
                 seen|=1<<lane;

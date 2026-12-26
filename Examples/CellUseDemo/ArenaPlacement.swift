@@ -27,6 +27,8 @@ extension PracticeDeck {
         let earlyTank = behind && plan.supporting && plan.frontAge < 5.5
         if follow && (earlyTank || plan.frontAge < 1.6) { return .waiting }
         let crowd = plan.groups & side != 0
+        let weak = defense && side > 0 && !crowd && (1...24).contains(plan.health[side-1])
+        let charging = defense && plan.rushing & side != 0
         let nearby = plan.close & side != 0
         let urgent = plan.deep & side != 0
         let oppositeNeedsCover = lanes == 3 && plan.covered[2-side] <= Date()
@@ -79,6 +81,8 @@ extension PracticeDeck {
                 else if n.contains("archer") { value = 95 }
                 else { value = 78 }
                 var tactical = value
+                if weak && n.contains("archer") { tactical = 129 }
+                if !weak && (charging || threat == 2) && kind == 3 { tactical = 126 }
                 if n.contains("archer") && canSplit { tactical = 122 }
                 if oppositeNeedsCover && !urgent && cheapCover && candidate.cost > 3 && reading.elixir-candidate.cost < 3 {
                     tactical -= 25
@@ -95,12 +99,22 @@ extension PracticeDeck {
             // Spend on rear support while distant badges persist. A tank
             // still needs a clear lane and no immediate defensive duty.
             if plan.far != 0 && (kind >= 4 || candidate.cost > 5) { continue }
+            if kind == 4 && plan.towers.exposed != 0 && !plan.late && cards.contains(where: { $0?.name.lowercased() == "archers" }) { continue }
             if kind == 4 && !(capped && plan.quiet) && (reading.elixir < 10 || plan.counter) { continue }
+            // A quiet early bank takes priority over an unbacked opening Golem.
+            if kind == 5 && plan.solo && plan.towers.canPump && plan.quiet && !follow &&
+                !plan.late && !plan.towers.behind && plan.pumpUntil <= Date() &&
+                reading.elixir >= (anticipated == 0 ? 9 : 10) && !plan.counter &&
+                cards.contains(where: { ($0?.cost ?? 11) <= reading.elixir-6 && $0?.id != candidate.id }) {
+                index = i
+                break
+            }
             if kind == 5 && (plan.late || reading.elixir < 9 || plan.counter) { continue }
             if kind == 5 && (plan.pumpUntil > Date() || !plan.towers.canPump || (plan.towers.behind && reading.elixir < 9)) { continue }
             if follow && kind >= 4 { continue }
             if follow && reading.elixir < 9 {
-                let buffer = plan.late && anticipated == 0 ? 2 : max(3,reserve)
+                let safe = plan.quiet && plan.far == 0 && anticipated == 0 && plan.towers.exposed == 0
+                let buffer = safe && plan.supporting ? (plan.late ? 1 : 2) : max(3,reserve)
                 if candidate.cost + buffer > reading.elixir { continue }
             }
             let reinforce = follow && (kind < 4 || reading.elixir < 9)
@@ -112,7 +126,12 @@ extension PracticeDeck {
             if kind == 5 && !plan.late && !plan.towers.behind && anticipated == 0 { score += 30 }
             if kind == 4 && plan.late { score += 20 }
             if follow && (kind==2 || kind==3) { score += 20 }
-            if plan.supporting && !defense && kind == 3 { score += 16 }
+            if plan.supporting && follow {
+                if plan.supportCount == 0 && kind == 3 { score += 24 }
+                if plan.supportCount == 0 && n == "dragon rider" { score += 27 }
+                if plan.supportCount > 0 && kind == 1 && plan.frontAge >= 9 { score += 42 }
+                if plan.supportCount >= 2 && n == "archers" { score += 52 }
+            }
             if plan.counter && !defense && kind == 1 { score += 26 }
             if !follow && kind == 1 { score -= 8 }
             if kind==4 && reading.elixir >= 9 && anticipated==0 && cards.contains(where:{ $0?.role == 1 }) { score += 12 }
@@ -129,7 +148,12 @@ extension PracticeDeck {
         let rearX:Double = clearOfPump ? (right ? 466 : 243) : (right ? 539 : 170)
         let point: (Double,Double,String)
 
-        if name == "archers" && canSplit {
+        if name == "archers" && !defense && !follow && plan.towers.exposed != 0 {
+            point = (plan.towers.exposed == 1 ? 225 : 484,1060,"Guard weaker lane")
+        } else if name == "archers" && !defense && !follow && plan.quiet && plan.solo &&
+            plan.towers.balancedTargets && plan.towers.exposed == 0 && plan.far == 0 {
+            point = (354,1130,"Split Archers behind King")
+        } else if name == "archers" && canSplit {
             point = (right ? 361 : 348,970,"Split Archers in front of King")
         } else if name == "tornado" && canPull && approaching {
             // RoyaleAPI's 18-column grid, calibrated to the solo arena.
@@ -153,10 +177,10 @@ extension PracticeDeck {
             // Normalized portrait y increases toward our back edge. Keep support
             // behind the estimated front, with room beside the Princess Tower.
             let supportX: Double = right ? 484 : 225
-            if behind {
+            if behind && !defense {
                 let y: Double
                 if earlyTank || plan.frontAge < 2 { y = 1130 }
-                else if plan.supporting { y = plan.frontAge < 11 ? 1100 : 1045 }
+                else if plan.supporting { y = plan.frontAge < 9 ? 1100 : (plan.frontAge < 14 ? 971 : 811) }
                 else { y = plan.frontAge < 4 ? 1060 : 939 }
                 point = (supportX,y,lane + " rear cover")
             } else if defense {
@@ -164,6 +188,8 @@ extension PracticeDeck {
             } else {
                 point = (rearX,1100,lane + " rear support")
             }
+        } else if follow && plan.supporting && (name.contains("lumber") || name.contains("knight")) {
+            point = (right ? 535 : 174,plan.frontAge < 9 ? 1118 : (plan.frontAge < 14 ? 989 : 835),lane + " follow tank")
         } else if defense {
             point = (right ? 521 : 188,839,lane + " intercept near bridge")
         } else if plan.far != 0 {

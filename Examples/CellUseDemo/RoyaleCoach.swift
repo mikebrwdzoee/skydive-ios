@@ -44,22 +44,23 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
             Int32(CVPixelBufferGetBytesPerRow(pixel)),66.0/709,1450.0/1536,0.05,&bytes) else { return false }
         return royale_match(bytes,tornadoPreview,1) == 0
     }
-    static func inspect(_ screen:PreparedScreen, samples:[Self], center:CGPoint? = nil) -> (Int,[UInt8],[Int32]) {
+    static func inspect(_ screen:PreparedScreen, samples:[Self], center:CGPoint? = nil) -> (Int,[UInt8],[Int32],[Int32]) {
         let p = screen.buffer
         guard CVPixelBufferGetPixelFormatType(p) == kCVPixelFormatType_32BGRA,
-              CVPixelBufferLockBaseAddress(p,.readOnly) == kCVReturnSuccess else { return (0,[],[0,0]) }
+              CVPixelBufferLockBaseAddress(p,.readOnly) == kCVReturnSuccess else { return (0,[],[0,0],[]) }
         defer { CVPixelBufferUnlockBaseAddress(p,.readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(p)?.assumingMemoryBound(to:UInt8.self) else { return (0,[],[0,0]) }
+        guard let base = CVPixelBufferGetBaseAddress(p)?.assumingMemoryBound(to:UInt8.self) else { return (0,[],[0,0],[]) }
         let w = Int32(CVPixelBufferGetWidth(p)), h = Int32(CVPixelBufferGetHeight(p))
         let s = Int32(CVPixelBufferGetBytesPerRow(p))
         if let center {
             var feature = [UInt8](repeating:0,count:144)
             let ok = royale_sample(base,w,h,s,Double(center.x),Double(center.y),0.08,&feature)
-            return (0,ok ? feature : [],[0,0])
+            return (0,ok ? feature : [],[0,0],[])
         }
         var sides: [Int32] = [0,0]
-        let raw = royale_watch(base,w,h,s,samples.flatMap(\.feature),Int32(samples.count),&sides)
-        return (Int(raw),[],sides)
+        var details:[Int32] = [0,0,-1,-1]
+        let raw = royale_track(base,w,h,s,samples.flatMap(\.feature),Int32(samples.count),&sides,&details)
+        return (Int(raw),[],sides,details)
     }
 }
 
@@ -117,10 +118,11 @@ struct RoyaleCoach {
     private static func classify(_ name:String) -> Int32 {
         let n = name.lowercased()
         if ["hog","hog rider","hogrider"].contains(n) { return 5 }
-        if ["skeleton barrel","balloon","dragon","minion","hound","bats","phoenix","flying"].contains(where:{n.contains($0)}) { return 1 }
-        if ["giant","golem","inferno","sparky","pekka","ram"].contains(where:{n.contains($0)}) { return 2 }
-        if ["army","gang","goblin","skeleton","guards","ice spirit"].contains(where:{n.contains($0)}) { return 3 }
-        if ["hog","knight","prince","bandit","valkyrie","musketeer"].contains(where:{n.contains($0)}) { return 4 }
+        if ["skeleton barrel","balloon","dragon","minion","hound","bats","phoenix","flying","mega minion","lavahound","skeleton dragons"].contains(where:{n.contains($0)}) { return 1 }
+        if ["princess","little prince","dart goblin","goblinstein","spirit empress","witch"].contains(n) { return 4 }
+        if ["giant","golem","inferno","sparky","pekka","p.e.k.k.a","ram","royal giant","electro giant","mega knight","prince","cannon cart","royal recruits"].contains(where:{n.contains($0)}) { return 2 }
+        if ["army","gang","goblin","skeleton","guards","spirit","barbarians","royal hogs","rascals","pigs","witch"].contains(where:{n.contains($0)}) { return 3 }
+        if ["hog","knight","prince","bandit","valkyrie","musketeer","wizard","archer","executioner","hunter","bowler","monk","miner","fisherman","lumberjack","princess","firecracker","dart goblin","bomber","giant skeleton","berserker","queen","empress","little prince"].contains(where:{n.contains($0)}) { return 4 }
         return 0
     }
     var history = [String]()
@@ -212,7 +214,7 @@ struct RoyaleCoach {
             summary = "Meter unclear. Check your markers."
             return nil
         }
-        let (mask,_,sides) = RivalSample.inspect(screen,samples:samples)
+        let (mask,_,sides,details) = RivalSample.inspect(screen,samples:samples)
         visibleLanes = (mask & 3) | ((mask >> 10) & 3)
         var kinds: [Int32] = [0,0]
         for side in 0..<2 {
@@ -224,6 +226,7 @@ struct RoyaleCoach {
         plan.solo = layout == 0 || layout == 1
         plan.nextTornado = plan.solo && RivalSample.tornadoNext(screen)
         plan.meter(reading.elixir,at:lastFrame)
+        plan.track(details,at:lastFrame)
         plan.observe(mask,kinds:kinds,at:lastFrame)
         let stable = mask & previous
         previous = mask
@@ -244,7 +247,7 @@ struct RoyaleCoach {
             // Keep the cheap cycle tied to this specific sighting.
             plan.nextTornado = deck.cards.contains { $0.name.lowercased() == "tornado" }
         }
-        let target = deck.cue(reading,lanes:lanes,threat:threat,anticipated:anticipated,plan:plan)
+        let target = deck.cue(reading,lanes:lanes,threat:threat,anticipated:(-contact.timeIntervalSinceNow < 12 ? anticipated : 0),plan:plan)
         if layout == 0 || layout == 2 || selectedSlot != nil {
             if target == previousCue { cue = target }
             previousCue = target

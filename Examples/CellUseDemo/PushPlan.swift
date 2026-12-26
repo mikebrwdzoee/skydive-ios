@@ -20,8 +20,30 @@ struct PushPlan {
     }
     mutating func meter(_ value:Int, at time:Date) {
         if value < 9 { highSince = nil }
-        else if highSince == nil || time.timeIntervalSince(highLast) > 0.65 { highSince = time }
+        else if highSince == nil || time.timeIntervalSince(highLast) > 2.0 { highSince = time }
         highLast = time
+    }
+    var health = [-1,-1]
+    var rushing = 0
+    private var heights = [0,0]
+    private var observation = Date.distantPast
+    private var rushUntil = [Date.distantPast,Date.distantPast]
+    mutating func track(_ details:[Int32],at time:Date) {
+        guard details.count == 4 else { return }
+        let dt = time.timeIntervalSince(observation)
+        rushing = 0
+        for i in 0..<2 {
+            let y = Int(details[i])
+            let dy = y-heights[i]
+            if heights[i] > 0 && y >= 260 && dt > 0 && dt <= 1.5 &&
+                dy >= 10 && Double(dy)/dt > 42 && Double(dy)/dt < 160 {
+                rushUntil[i] = time.addingTimeInterval(1.4)
+            }
+            if y > 0 && time < rushUntil[i] { rushing |= 1 << i }
+            heights[i] = y
+            health[i] = Int(details[i+2])
+        }
+        observation = time
     }
     var close = 0
     var deep = 0
@@ -46,11 +68,11 @@ struct PushPlan {
     var frontLane = 0
     var frontSince = Date.distantPast
     var frontAge: Double { -frontSince.timeIntervalSinceNow }
-    var hasFront: Bool { frontLane != 0 && frontAge < (supporting ? 16 : 7) }
+    var hasFront: Bool { frontLane != 0 && frontAge < (supporting ? 24 : 7) }
     mutating func observe(_ raw:Int, kinds:[Int32], at time:Date) {
         if startTime == nil { startTime = time }
         let near = raw & 3
-        let incoming = near | ((raw >> 10) & 3)
+        let incoming = near | ((raw >> 10) & 3) | (rushing & (raw >> 14))
         close = near
         deep = (raw >> 12) & 3
         groups = (raw >> 16) & 3
@@ -61,7 +83,7 @@ struct PushPlan {
         for i in 0..<2 {
             let bit = 1 << i
             if (raw >> 14) & bit != 0 { farUntil[i] = time.addingTimeInterval(1.1) }
-            if incoming & bit != 0 { seenUntil[i] = time.addingTimeInterval(0.85) }
+            if incoming & bit != 0 { seenUntil[i] = time.addingTimeInterval(1.25) }
             if time < farUntil[i] { far |= bit }
             if time < seenUntil[i] { danger |= bit }
             if kinds[i] != 0 {
@@ -88,6 +110,10 @@ struct PushPlan {
             if (covered[0] > now) != (covered[1] > now) { return covered[0] > now ? 2 : 1 }
             if deep == 1 || deep == 2 { return deep }
             if close == 1 || close == 2 { return close }
+            if rushing == 1 || rushing == 2 { return rushing }
+            if health[0] >= 0 && health[1] >= 0 && abs(health[0]-health[1]) > 45 {
+                return health[0] > health[1] ? 1 : 2
+            }
             if types[0] == 1 && types[1] != 1 { return 1 }
             if types[1] == 1 && types[0] != 1 { return 2 }
         }
@@ -119,7 +145,7 @@ struct PushPlan {
             frontLane = lane
         }
         if card.contains("golem") {
-            pushUntil = now.addingTimeInterval(15)
+            pushUntil = now.addingTimeInterval(23)
             lastLane = lane
             supportCount = 0
         } else if context.hasPrefix("support-") {

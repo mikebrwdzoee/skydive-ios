@@ -46,7 +46,7 @@ struct TowerState {
     var behind:Bool { down.prefix(2).filter{$0}.count > down.suffix(2).filter{$0}.count }
     var safeSide:Int {
         if down[0] != down[1] { return down[0] ? 2 : 1 }
-        return hp[1] > hp[0]+10 ? 2 : 1
+        return hp[1] > hp[0]+4 ? 2 : 1
     }
     var canPump:Bool {
         let i = safeSide-1
@@ -54,13 +54,29 @@ struct TowerState {
     }
     var pressure:Int {
         if down[2] != down[3] { return down[2] ? 2 : 1 }
-        if hp[2] >= 0 && hp[3] >= 0 && abs(hp[2]-hp[3]) > 10 { return hp[2] < hp[3] ? 1 : 2 }
+        if hp[2] >= 0 && hp[3] >= 0 && abs(hp[2]-hp[3]) > 3 { return hp[2] < hp[3] ? 1 : 2 }
         return down[0] != down[1] ? safeSide : 2
     }
     func priority(_ mask:Int) -> Int {
         guard mask == 3 else { return mask }
         if down[0] != down[1] { return safeSide }
         return hp[0] <= hp[1] ? 1 : 2
+    }
+    var exposed:Int {
+        if down[0] != down[1] { return down[0] ? 1 : 2 }
+        guard hp[0] >= 0, hp[1] >= 0, min(hp[0],hp[1]) <= 40 else { return 0 }
+        return hp[0] < hp[1] ? 1 : 2
+    }
+    var balancedTargets:Bool {
+        !down.contains(true) && hp[2] >= 35 && hp[3] >= 35 && abs(hp[2]-hp[3]) <= 7
+    }
+    var report:String {
+        func bar(_ i:Int) -> String {
+            if down[i] { return "×" }
+            if hp[i] < 0 || gaps[i] != nil { return "?" }
+            return String(hp[i]) + "%"
+        }
+        return "Est. L/R   You " + bar(0) + "/" + bar(1) + "   Enemy " + bar(2) + "/" + bar(3)
     }
     var note:String {
         let lost = (0..<4).compactMap { down[$0] ? ["Our left","Our right","Enemy left","Enemy right"][$0] : nil }

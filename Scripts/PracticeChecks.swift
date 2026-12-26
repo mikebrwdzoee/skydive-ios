@@ -181,6 +181,37 @@ import CoreVideo
         plan.observe(0xa0002,kinds:[0,3],at:now)
         precondition(choice([pump,barrel,tank,melee],3).slot == 2)
         print("PASS: raised Barrel recovery, slow frames, air and ground defenses")
+        plan = PushPlan()
+        plan.solo = true
+        plan.weights = [:]
+        let field = arena([92,100,76,71])
+        for i in 0...2 {
+            let stamp = now.addingTimeInterval(Double(i-2)*1.1)
+            plan.towers.update(field,code:0,time:stamp)
+            plan.observe(0,kinds:[0,0],at:stamp)
+            plan.meter(9,at:stamp)
+        }
+        precondition(plan.nearCap && plan.towers.pressure == 2)
+        precondition(choice([bow,spell,barrel]).location.contains("Split"))
+        let invest = choice([tank,pump,bow,electro])
+        precondition(invest.slot == 2 && invest.x > 0.5)
+        plan.played(pump.name,lane:2,context:"open-pump")
+        precondition(choice([tank,pump,bow,electro]).slot == 1)
+        plan.played(tank.name,lane:2,context:"open-golem")
+        plan.frontSince = now.addingTimeInterval(-10)
+        precondition(choice([rider,melee,bow,spell]).slot == 1)
+        plan.played(rider.name,lane:2,context:"support-rider")
+        plan.frontSince = now.addingTimeInterval(-16)
+        let escort = choice([bow,melee,spell,pump])
+        precondition(escort.slot == 2 && escort.x > 0.5 && escort.y < 0.6)
+        plan.track([235,0,-1,-1],at:now)
+        plan.track([273,0,82,-1],at:now.addingTimeInterval(0.6))
+        plan.observe(1<<14,kinds:[0,0],at:now.addingTimeInterval(0.6))
+        let stun = choice([bow,electro,melee,pump])
+        precondition(stun.slot == 2 && stun.x < 0.5)
+        plan.track([320,0,18,-1],at:now.addingTimeInterval(1.2))
+        precondition(choice([bow,electro,melee,pump]).slot == 1)
+        print("PASS: pump, weak tower targeting, late escort and health-aware early interception")
         let eight = [tank,rider,bow,melee,pump,barrel,spell,electro]
         var checked = 0
         for bits in 0..<256 where bits.nonzeroBitCount == 4 {

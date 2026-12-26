@@ -50,6 +50,15 @@ int main(){
  level(260,300);assert(check(NULL,0)==(1<<14));
  memset(img,0,sizeof img);
  puts("PASS: full health enemy badges on both lanes and early warning");
+ int32_t details[4];
+ level(160,600);
+ for(int y=595;y<=605;y++)for(int x=171;x<=210;x++){
+  uint8_t *q=img[y][x];
+  q[0]=x<179?96:69;q[1]=x<179?44:40;q[2]=x<179?240:85;
+ }
+ royale_track(&img[0][0][0],W,H,W*4,NULL,0,NULL,details);
+ assert(details[0]>370 && details[0]<395 && details[2]>=5 && details[2]<=30 && details[3]==-1);
+ memset(img,0,sizeof img);
  check_health();
  assert(check(NULL,0)==0);
  bar(140,780,44,7);assert(check(NULL,0)==(1|(1<<12)|(1<<18)));

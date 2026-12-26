@@ -73,6 +73,7 @@ private actor ScreenReader {
     private(set) var arenaStatus = ""
     private(set) var lastPlays = [String]()
     private(set) var confirmedCount = 0
+    private(set) var towerRead = ""
     private(set) var lastHand = ""
     private(set) var reserveRead = -1
     private func updateIsland(_ coach:RoyaleCoach) {
@@ -84,7 +85,7 @@ private actor ScreenReader {
         let reading = visible ? coach.cachedRead : nil
         let hand = reading?.hand.map { $0?.name ?? "?" }.joined(separator:" · ") ?? ""
         let report = BattleReport(elixir:reading?.elixir ?? -1, hand:hand,
-            status:String(message.prefix(78)), played:confirmedCount,
+            status:String((visible ? coach.plan.towers.report + " · " + message : message).prefix(78)), played:confirmedCount,
             last:lastPlays.last ?? "", lane:visible ? coach.plan.danger : 0)
         island.show(active ? coach.cue : .waiting,report:report)
     }
@@ -93,6 +94,7 @@ private actor ScreenReader {
         lastPlays = []
         confirmedCount = 0
         lastHand = ""
+        towerRead = ""
         reserveRead = -1
         arenaStatus = ""
     }
@@ -358,6 +360,10 @@ private actor ScreenReader {
                 if coach.lastFrame > prior {
                     scanCount += 1
                     if let reading = coach.cachedRead, reading.elixir >= 0, (0..<4).contains(coach.layout) || match.phase == .loading {
+                        towerRead = coach.plan.towers.report
+                        if let i = coach.plan.health.indices.first(where: { coach.plan.health[$0] >= 0 }) {
+                            towerRead += (i == 0 ? " · Left unit ~" : " · Right unit ~") + String(coach.plan.health[i]) + "%"
+                        }
                         if reserveRead != reading.elixir { reserveRead = reading.elixir }
                         let hand = reading.hand.map { $0?.name ?? "?" }.joined(separator:"  ·  ")
                         if lastHand != hand { lastHand = hand }
@@ -620,6 +626,7 @@ struct LocalVoicePanel: View {
                 Text(voice.reserveRead < 0 ? "–" : String(voice.reserveRead))
                     .font(.headline.monospacedDigit()).frame(width:26)
             }.accessibilityElement(children:.ignore).accessibilityLabel("Last elixir " + (voice.reserveRead < 0 ? "unknown" : String(voice.reserveRead)))
+            if !voice.towerRead.isEmpty { Text(voice.towerRead).font(.caption.monospacedDigit()) }
             Text(voice.lastHand.isEmpty ? "Waiting for a live hand" : voice.lastHand)
                 .font(.subheadline.bold())
             if !voice.lastPlays.isEmpty {
