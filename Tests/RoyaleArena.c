@@ -127,6 +127,14 @@ int main(){
  }
  royale_track(&img[0][0][0],W,H,W*4,NULL,0,NULL,details);
  assert(details[0]>370 && details[0]<395 && details[2]>=5 && details[2]<=30 && details[3]==-1);
+ // A wounded rear unit must not hide a closer badge with no readable bar.
+ for(int y=585;y<=615;y++) memcpy(img[y]+520,img[y]+150,64*sizeof img[0][0]);
+ royale_track(&img[0][0][0],W,H,W*4,NULL,0,NULL,details);
+ assert(details[3]>=5 && details[3]<=30);
+ level(530,800);
+ royale_track(&img[0][0][0],W,H,W*4,NULL,0,NULL,details);
+ assert(details[1]>500 && details[3]==-1);
+ assert(details[0]<395 && details[2]>=5 && details[2]<=30);
  memset(img,0,sizeof img);
  check_health();
  assert(check(NULL,0)==0);

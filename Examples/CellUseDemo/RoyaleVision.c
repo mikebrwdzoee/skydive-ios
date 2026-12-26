@@ -292,7 +292,7 @@ int royale_scan(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count
             bx[n]=x; by[n]=y; n++;
             int lane=x<w/2 ? 0 : 1;
             mask|=region(x,y,w,h);
-            if(details && y*1000/h>details[lane] && (details[lane+2]<0 || troop_hp(p,w,s,x,y,d)>=0)) {
+            if(details && y*1000/h>details[lane]) {
                 details[lane]=y*1000/h;
                 details[lane+2]=troop_hp(p,w,s,x,y,d);
             }
