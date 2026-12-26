@@ -123,24 +123,6 @@ struct RoyaleCoach {
     var threat: Int32 = 0
     var anticipated: Int32 = 0
     private var contact = Date.distantPast
-    private static func classify(_ name:String) -> Int32 {
-        let n = name.lowercased()
-        if n == "witch" { return PushPlan.witch }
-        let key = n.filter { $0.isLetter }
-        if ["xbow","expo","crossbow"].contains(key) { return PushPlan.xbow }
-        if key == "goblins" || key == "goblinbarrel" { return PushPlan.goblins }
-        if key == "tesla" { return PushPlan.tesla }
-        if key == "rangedattacker" || key == "archerqueen" { return PushPlan.ranged }
-        if ["skeleton","skeletons","normalskeletons"].contains(key) { return PushPlan.skeletons }
-        if key.contains("evo") && key.contains("skeleton") && !key.contains("barrel") && !key.contains("dragon") && !key.contains("army") { return PushPlan.evoSkeletons }
-        if ["hog","hog rider","hogrider"].contains(n) { return 5 }
-        if ["skeleton barrel","balloon","dragon","minion","hound","bats","phoenix","flying","mega minion","lavahound","skeleton dragons"].contains(where:{n.contains($0)}) { return 1 }
-        if ["ranged support","ranged group","princess","little prince","dart goblin","goblinstein","spirit empress","witch"].contains(n) { return 4 }
-        if ["giant","golem","inferno","sparky","pekka","p.e.k.k.a","ram","royal giant","electro giant","mega knight","prince","cannon cart","royal recruits"].contains(where:{n.contains($0)}) { return 2 }
-        if ["army","gang","goblin","skeleton","guards","spirit","barbarians","royal hogs","rascals","pigs","witch"].contains(where:{n.contains($0)}) { return 3 }
-        if ["hog","knight","prince","bandit","valkyrie","musketeer","wizard","archer","executioner","hunter","bowler","monk","miner","fisherman","lumberjack","princess","firecracker","dart goblin","bomber","giant skeleton","berserker","queen","empress","little prince"].contains(where:{n.contains($0)}) { return 4 }
-        return 0
-    }
     var history = [String]()
     var summary = "Waiting for a readable elixir meter."
     var cue = ArenaCue.waiting
@@ -164,6 +146,7 @@ struct RoyaleCoach {
                                  Int32(CVPixelBufferGetBytesPerRow(pixel)),&motion,Int32(min(1000,max(0,dt*1000))))
         if side != 0 && lastFrame >= plan.barrelCooldown &&
             (plan.towerRoll == 0 || (plan.barrelSide == Int(side) && plan.impact > lastFrame)) {
+            plan.remember("Goblin Barrel")
             plan.barrelSide = Int(side)
             let base = motion.count - 15
             plan.landingX = Int(motion[base+8])
@@ -197,7 +180,8 @@ struct RoyaleCoach {
         let key = name.lowercased()
         seen[key] = Date()
         contact = Date()
-        threat = Self.classify(name)
+        plan.remember(name)
+        threat = PushPlan.classify(name)
         recent.removeAll { $0.lowercased() == key }
         recent.append(name)
         var note = name
@@ -207,7 +191,7 @@ struct RoyaleCoach {
         if history.count >= 5 {
             let possible = history[history.count-5]
             if !recent.contains(where:{ $0.lowercased() == possible.lowercased() }) {
-                anticipated = Self.classify(possible)
+                anticipated = PushPlan.classify(possible)
             }
         }
         return note
@@ -262,15 +246,11 @@ struct RoyaleCoach {
         var kinds: [Int32] = [0,0]
         for side in 0..<2 {
             plan.badgeCounts[side] = (Int(sides[side]) >> 10) & 63
-            for i in samples.indices where matches[i] & (1 << side) != 0 {
-                let kind = Self.classify(samples[i].name)
-                if kind == PushPlan.xbow { kinds[side] = kind; break }
-                if kind == PushPlan.tesla && kinds[side] != 0 { continue }
-                if kinds[side] == PushPlan.tesla && kind != 0 { kinds[side] = kind }
-                if kind == 1 || (kinds[side] != 1 && (kind == 5 ||
-                    (kind == PushPlan.witch && kinds[side] != 5) ||
-                    kinds[side] == 0 || kinds[side] == PushPlan.skeletons)) { kinds[side] = kind }
+            let contacts = samples.indices.compactMap { i -> Int32? in
+                guard matches[i] & (1 << side) != 0 else { return nil }
+                return PushPlan.classify(samples[i].name)
             }
+            kinds[side] = plan.assess(contacts, lane:side)
         }
         plan.solo = layout == 0 || layout == 1
         plan.nextCard = RivalSample.preview(screen,deck:deck,hand:reading.hand)

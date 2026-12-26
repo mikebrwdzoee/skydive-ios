@@ -57,6 +57,58 @@ struct PushPlan {
     static let tesla:Int32 = 10
     static let ranged:Int32 = 11
     static let goblins:Int32 = 13
+    static func baseName(_ name:String) -> String {
+        let form = ["evo","evolved","evolution","hero","gold","golden-form"]
+        return name.lowercased().split(separator:" ").filter { !form.contains(String($0)) }.joined(separator:" ")
+    }
+    static func classify(_ name:String) -> Int32 {
+        let n = baseName(name)
+        if ["skeletons","skeleton"].contains(n) && name.lowercased().contains("evo") { return evoSkeletons }
+        if n == "goblin drill" || n == "miner" || n == "mighty miner" { return 4 }
+        if ["giant skeleton","skeleton king","mortar"].contains(n) { return 2 }
+        if n == "wall breakers" || n == "wall breaker" { return 4 }
+        if ["skeleton army","guards"].contains(n) { return 3 }
+        if n == "bat" { return 1 }
+        if n == "witch" { return PushPlan.witch }
+        let key = n.filter { $0.isLetter }
+        if ["xbow","expo","crossbow"].contains(key) { return PushPlan.xbow }
+        if key == "goblins" || key == "goblinbarrel" { return PushPlan.goblins }
+        if key == "tesla" { return PushPlan.tesla }
+        if key == "rangedattacker" || key == "archerqueen" { return PushPlan.ranged }
+        if ["skeleton","skeletons","normalskeletons"].contains(key) { return PushPlan.skeletons }
+        if key.contains("evo") && key.contains("skeleton") && !key.contains("barrel") && !key.contains("dragon") && !key.contains("army") { return PushPlan.evoSkeletons }
+        if ["hog","hog rider","hogrider"].contains(n) { return 5 }
+        if ["skeleton barrel","balloon","dragon","minion","hound","bats","phoenix","flying","mega minion","lavahound","skeleton dragons"].contains(where:{n.contains($0)}) { return 1 }
+        if ["ranged support","ranged group","princess","little prince","dart goblin","goblinstein","spirit empress","witch"].contains(n) { return 4 }
+        if ["giant","golem","inferno","sparky","pekka","p.e.k.k.a","ram","royal giant","electro giant","mega knight","prince","cannon cart","royal recruits"].contains(where:{n.contains($0)}) { return 2 }
+        if ["army","gang","goblin","skeleton","guards","spirit","barbarians","royal hogs","rascals","pigs","witch"].contains(where:{n.contains($0)}) { return 3 }
+        if ["hog","knight","prince","bandit","valkyrie","musketeer","wizard","archer","executioner","hunter","bowler","monk","miner","fisherman","lumberjack","princess","firecracker","dart goblin","bomber","giant skeleton","berserker","queen","empress","little prince"].contains(where:{n.contains($0)}) { return 4 }
+        return 0
+    }
+
+    // Visual observations can include spawned units. Treat them as risks,
+    // never as proof that all eight enemy deck slots have been revealed.
+    private(set) var observed = Set<String>()
+    private(set) var variants = Set<String>()
+    mutating func remember(_ name:String) {
+        let base = Self.baseName(name)
+        guard !base.isEmpty, !base.hasPrefix("ranged "), !["skeleton","skeletons","goblins"].contains(base) ||
+            Self.classify(name) == Self.evoSkeletons else { return }
+        observed.insert(base)
+        if name.lowercased() != base { variants.insert(name.lowercased()) }
+    }
+    var expectAir:Bool { !observed.isDisjoint(with:["balloon","skeleton barrel","lava hound","minion horde"]) }
+    var expectBait:Bool { observed.contains("goblin barrel") || impact != .distantPast }
+    var punishPump:Bool { !observed.isDisjoint(with:["rocket","poison","earthquake","lightning"]) }
+    var mixed = [false,false]
+    mutating func assess(_ contacts:[Int32],lane:Int) -> Int32 {
+        let live = Set(contacts).subtracting([0,Self.skeletons,Self.tesla])
+        mixed[lane] = live.count > 1
+        // Independent of the order in which templates were stored.
+        let priority:[Int32] = [Self.xbow,1,5,Self.witch,Self.evoSkeletons,2,Self.ranged,4,Self.goblins,3,Self.skeletons,Self.tesla]
+        return priority.first(where: { contacts.contains($0) }) ?? 0
+    }
+
     var calledKind:Int32 = 5
     private var siegeUntil = [Date.distantPast,Date.distantPast]
     private var hasTracking = false

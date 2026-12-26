@@ -212,6 +212,48 @@ import CoreVideo
         precondition(choice([bow,electro,melee,pump]).slot == 1)
         print("PASS: pump, weak tower targeting, late escort and health-aware early interception")
         let eight = [tank,rider,bow,melee,pump,barrel,spell,electro]
+        // Battle log fixtures describe risk, not the enemy's play order.
+        let opponents = [
+            "Knight|Archer Queen|Evo Tesla|Skeletons|Electro Spirit|X-Bow|Fireball|The Log",
+            "Evo Witch|Hero Valkyrie|Hero Wizard|Goblin Barrel|Graveyard|Knight|Mini P.E.K.K.A|Arrows",
+            "Evo Golem|Giant Snowball|Zap|Fire Spirit|Ice Spirit|Electro Spirit|Heal Spirit|Skeletons",
+            "Evo Skeleton Army|Skeleton Dragons|Evo Valkyrie|Clone|Barbarian Barrel|Ice Wizard|Elixir Golem|Sparky",
+            "Evo Witch|Hero Valkyrie|Giant Skeleton|Balloon|Minion Horde|Goblin Gang|Fireball|Spear Goblins",
+            "Evo Tesla|Hero Royal Giant|Evo Goblin Drill|Ice Spirit|Bomber|The Log|Poison|Skeletons",
+            "Evo Goblin Barrel|The Log|Tornado|Bats|Skeleton Barrel|Ice Wizard|Rocket|Cannon Cart",
+            "Evo Tesla|Mighty Miner|Evo Dart Goblin|Skeletons|Barbarian Barrel|Void|Miner|Ice Spirit"
+        ]
+        for (i,lineup) in opponents.enumerated() {
+            plan = PushPlan()
+            for card in lineup.components(separatedBy:"|") { plan.remember(card) }
+            precondition(plan.expectBait == [1,6].contains(i))
+            precondition(plan.expectAir == [4,6].contains(i))
+            precondition(plan.punishPump == [5,6].contains(i))
+            precondition(!plan.variants.isEmpty && !plan.observed.contains("skeletons"))
+            plan.solo = true
+            plan.clearSince = now.addingTimeInterval(-4)
+            if plan.punishPump { precondition(choice([pump,bow]).slot != 1) }
+            if plan.expectAir { precondition(choice([tank,bow]).slot != 1) }
+            if plan.expectBait {
+                plan.observe(1 | (1<<16),kinds:[3,0],at:now)
+                precondition(choice([barrel,bow],3).slot != 1)
+            }
+        }
+        precondition(PushPlan.classify("Hero Barbarian Barrel") == 0)
+        precondition(PushPlan.classify("Evo Witch") == PushPlan.witch)
+        precondition(PushPlan.classify("Evo Skeletons") == PushPlan.evoSkeletons)
+        precondition(PushPlan.classify("Evo Skeleton Army") == 3)
+        precondition(PushPlan.classify("Skeleton Barrel") == 1)
+        for lane in 0..<2 {
+            plan = PushPlan()
+            for pair in [[PushPlan.tesla,PushPlan.xbow],[PushPlan.xbow,PushPlan.tesla]] {
+                precondition(plan.assess(pair,lane:lane) == PushPlan.xbow)
+            }
+            precondition(plan.assess([2,1,PushPlan.skeletons],lane:lane) == 1)
+            precondition(plan.mixed[lane])
+            precondition(plan.assess([PushPlan.skeletons,PushPlan.witch],lane:lane) == PushPlan.witch)
+            precondition(!plan.mixed[lane])
+        }
         for witchLane in 1...2 {
             let opposite = 3-witchLane
             plan = PushPlan()

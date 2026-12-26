@@ -208,7 +208,7 @@ private actor ScreenReader {
                 let reply: String
                 if let callout { reply = callout }
                 else if coaching {
-                    if !words.isEmpty { scanUntil = .distantPast }
+                    if words.hasPrefix("phone ") || words.hasPrefix("start ") || words == "star game" { scanUntil = .distantPast }
                     switch words {
                     case "scan deck","scan my deck":
                         guard model.backgrounded, match.phase == .idle, !taps.armed else { reply = "Scan from the lobby or Decks."; break }

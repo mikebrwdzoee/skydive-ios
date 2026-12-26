@@ -31,7 +31,7 @@ extension PracticeDeck {
         let behind = plan.hasFront && side == plan.frontLane
         let earlyTank = behind && plan.supporting && plan.frontAge < 5.5
         if follow && (earlyTank || plan.frontAge < 1.6) { return .waiting }
-        let crowd = plan.groups & side != 0
+        let crowd = plan.groups & side != 0 || (defense && plan.mixed[side-1])
         let summoner = defense && threat == PushPlan.witch
         if defense && (threat == PushPlan.skeletons || threat == PushPlan.tesla ||
             (plan.lane == 0 && threat == 0 && plan.ignoreContact(side-1))) { return .waiting }
@@ -81,7 +81,7 @@ extension PracticeDeck {
                 if canPull && approaching && n == "tornado" { index = i; break }
                 if n == "barbarian barrel" {
                     guard plan.barrelCooldown <= Date(), evolvedBones ||
-                        ((threat == 3 || threat == PushPlan.goblins) && crowd && plan.impact == .distantPast) else { continue }
+                        ((threat == 3 || threat == PushPlan.goblins) && crowd && !plan.expectBait) else { continue }
                 }
                 let tornado = n == "tornado"
                 if tornado && !urgent && !crowd && threat != 1 { continue }
@@ -131,6 +131,21 @@ extension PracticeDeck {
             // Spend on rear support while distant badges persist. A tank
             // still needs a clear lane and no immediate defensive duty.
             if plan.far != 0 && (kind >= 4 || candidate.cost > 5) { continue }
+            if kind == 5 && plan.punishPump { continue }
+            // Keep an affordable answer for a repeat threat on the other side.
+            // A delayed Golem is still viable after the enemy commits.
+            if plan.expectBait && reading.elixir - candidate.cost < 2 { continue }
+            if plan.expectAir && !plan.late && !plan.counter {
+                if kind >= 4 && reading.elixir - candidate.cost < 3 { continue }
+                if kind == 2 || kind == 3 {
+                    let backup = cards.enumerated().contains { j, other in
+                        guard j != i, let other, other.cost <= reading.elixir-candidate.cost else { return false }
+                        return ["archers","electro dragon","musketeer","dragon rider"].contains(other.name.lowercased()) ||
+                            (other.name.lowercased() == "spirit empress" && other.cost >= 6)
+                    }
+                    if !backup && !capped { continue }
+                }
+            }
             if kind == 4 && plan.towers.exposed != 0 && !plan.late && cards.contains(where: { $0?.name.lowercased() == "archers" }) { continue }
             if kind == 4 && !(capped && plan.quiet) && (reading.elixir < 10 || plan.counter) { continue }
             // A quiet early bank takes priority over an unbacked opening Golem.
