@@ -39,7 +39,10 @@ struct MatchLifecycle {
             guard ready && (code == 0 || code == 2) else { profile = -1; return .wait }
             if profile == Int(code) && gap < 0.8 {
                 phase = .live
-                if grace == .distantPast { grace = now.addingTimeInterval(12) }
+                if grace == .distantPast {
+                    grace = now.addingTimeInterval(12)
+                    deadline = max(deadline,grace)
+                }
                 return .begin
             }
             profile = Int(code)

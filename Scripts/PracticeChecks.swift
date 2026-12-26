@@ -96,6 +96,16 @@ import CoreVideo
         precondition(introEvent(220,-1,false) == .stop)
         cycle.start(at:intro)
         precondition(introEvent(121,-1,false) == .stop)
+        // A late queue can briefly reveal the 2v2 arena, then freeze.
+        cycle.start(at:intro)
+        precondition(introEvent(118,3,true) == .wait)
+        precondition(introEvent(119,2,true) == .wait)
+        precondition(introEvent(119.1,2,true) == .begin)
+        precondition(cycle.tick(now:intro.addingTimeInterval(120.1),
+                               stamp:intro.addingTimeInterval(119.1),code:2,ready:true) == .recheck)
+        precondition(introEvent(121,2,true) == .wait)
+        precondition(introEvent(121.2,2,true) == .begin)
+        precondition(introEvent(122,2,true) == .play)
         print("PASS: opening animation, duplicate frames, live recovery and results")
         checkTowers()
         for name in ["tap","type","launch","home","scroll","key","swipe","drag","unknown"] {

@@ -173,6 +173,10 @@ private actor ScreenReader {
                         guard match.phase == .idle && !taps.armed else { continue }
                         requestedMenu = ""
                         menuUntil = .distantPast
+                        // Speech pauses scanning. Inspect the newest image before choosing
+                        // between an in-match takeover and a lobby button.
+                        _ = await coach.scan(model,announce:false)
+                        guard !Task.isCancelled, model.backgrounded, allowTaps else { continue }
                         let inside = (coach.layout == 0 || coach.layout == 2) && -coach.lastFrame.timeIntervalSinceNow < 0.5
                         if !inside {
                             do {
