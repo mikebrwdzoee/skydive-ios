@@ -146,41 +146,106 @@ static bool enemy_red(const uint8_t *pixel) {
     return pixel[2]>170 && pixel[1]<77 && pixel[2]>pixel[1]+115 && pixel[2]>pixel[0]+70 && (pixel[0]>pixel[1]+22 || pixel[1]<10);
 }
 
-int royale_arena(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count) {
+// Level badges remain visible on undamaged troops, before the health bar appears.
+static bool numeral(const uint8_t *q) { return q[2]>210 && q[1]>190 && q[0]>182; }
+static bool ruby(const uint8_t *q) {
+    return q[2]>90 && q[1]<96 && q[2]>q[1]+70 && q[2]>q[0]+35 && q[0]>=q[1]+5;
+}
+static bool badge(const uint8_t *q,int s,int d) {
+    // White strokes enclosed on four sides by a dark-edged red badge.
+    if (!ruby(q+4*d*4) && !ruby(q-4*d*4)) return false;
+    int top=0,bottom=0,left=0,right=0,white=0,dark=0;
+    for (int j=-5;j<=5;j++) for (int i=-5;i<=5;i++) {
+        const uint8_t *b=q+j*d*s+i*d*4;
+        if (abs(i)<=3 && abs(j)<=3 && numeral(b)) white++;
+        if (!ruby(b)) continue;
+        dark+=b[2]<165;
+        top+=j<=-4; bottom+=j>=4;
+        left+=i<=-4; right+=i>=4;
+    }
+    return top>=4 && bottom>=6 && left>=4 && right>=4 && white>=6 && dark>=8 &&
+           top+bottom+left+right>=32;
+}
+
+static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t *bank,int count) {
+    int scores[8];
+    for(int k=0;k<count;k++) scores[k]=1000000;
+    for(int j=12;j<=24;j++) for(int i=-3;i<=3;i++) {
+        uint8_t patch[ROYALE_FEATURE_COUNT];
+        if(!royale_sample(p,w,h,s,(double)x/w+i*.004,(y+j*w/300.0)/h,.08,patch)) continue;
+        for(int k=0;k<count;k++){
+            int d=distance(patch,bank+k*ROYALE_FEATURE_COUNT);
+            if(d<scores[k]) scores[k]=d;
+        }
+    }
+    int best=winner(scores,count);
+    return best>=0 && scores[best]<19*ROYALE_FEATURE_COUNT ? 4<<best : 0;
+}
+
+static int region(int x,int y,int w,int h) {
+    int lane=x<w/2 ? 1 : 2;
+    if (y<h*295/1000) return lane<<14;
+    if (y<h*36/100) return lane<<10;
+    return y>=h/2 ? lane|(lane<<12) : lane;
+}
+
+int royale_watch(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count,int32_t *perLane) {
+    if (perLane) perLane[0]=perLane[1]=0;
     if (!valid(p,w,h,s) || count<0 || count>8 || (count && !bank)) return 0;
-    int mask=0, budget=48;
+    int mask=0, budget=12;
+    int d=(w+177)/355;
+    if(d<1) d=1;
+    int bx[32],by[32],n=0,seen=0;
+    for (int y=h*15/100;y<h*68/100;y++) {
+        const uint8_t *row=p+y*s;
+        for (int x=w/10;x<9*w/10;x++) {
+            if (!numeral(row+4*x) && !numeral(row+4*(x-d)) && !numeral(row+4*(x+d))) continue;
+            // Tower HP labels and level icons are not troops.
+            if (y<h*25/100 && ((x>w/8 && x<w*29/100) || (x>w*70/100 && x<w*87/100))) continue;
+            if (!badge(row+4*x,s,d)) continue;
+            int k=0;
+            while (k<n && (abs(bx[k]-x)>8*d || abs(by[k]-y)>8*d)) k++;
+            if (k<n || n==32) continue;
+            bx[n]=x; by[n]=y; n++;
+            int lane=x<w/2 ? 0 : 1;
+            mask|=region(x,y,w,h);
+            if (y>=h*295/1000) {
+                if (seen & (1<<lane)) mask|=1<<(16+lane);
+                seen|=1<<lane;
+            }
+            if (count && budget>0) {
+                budget--;
+                int sample=identify(p,w,h,s,x,y,bank,count);
+                mask|=sample;
+                if(perLane) perLane[lane]|=sample;
+            }
+        }
+    }
     int step=w/300+1;
-    for (int y=h*24/100;y<h*65/100;y+=step) {
+    for (int y=h*295/1000;y<h*68/100;y+=step) {
         const uint8_t *row=p+y*s;
         for (int x=w/20;x<19*w/20;x++) {
             if (!enemy_red(row+4*x)) continue;
             int left=x;
             while (x<w && enemy_red(row+4*x)) x++;
             int span=x-left, mid=left+span/2;
-            if (span<w*2/100 || span>w/10) continue;
+            if (span<w*3/100 || span>w/10 || mid<=w/10 || mid>=9*w/10) continue;
             if (!enemy_red(row+step*s+mid*4) ||
                 enemy_red(row-4*step*s+mid*4) || enemy_red(row+4*step*s+mid*4)) continue;
-            if (y>h*37/100 && mid>w/10 && mid<9*w/10) {
-                mask |= mid<w/2 ? 1 : 2;
-            }
-            if (y<h*46/100 && count && budget>0) {
+            mask|=region(mid,y,w,h);
+            if (count && budget>0) {
                 budget--;
-                int scores[8];
-                for(int k=0;k<count;k++) scores[k]=1000000;
-                for(int j=12;j<=24;j++) for(int i=-3;i<=3;i++) {
-                    uint8_t patch[ROYALE_FEATURE_COUNT];
-                    if(!royale_sample(p,w,h,s,(double)mid/w+i*.004,(y+j*w/300.0)/h,.08,patch)) continue;
-                    for(int k=0;k<count;k++){
-                        int d=distance(patch,bank+k*ROYALE_FEATURE_COUNT);
-                        if(d<scores[k]) scores[k]=d;
-                    }
-                }
-                int best=winner(scores,count);
-                if(best>=0 && scores[best]<19*ROYALE_FEATURE_COUNT) mask |= 4<<best;
+                int sample=identify(p,w,h,s,mid,y,bank,count);
+                mask|=sample;
+                if(perLane) perLane[mid<w/2 ? 0 : 1]|=sample;
             }
         }
     }
     return mask;
+}
+
+int royale_arena(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count) {
+    return royale_watch(p,w,h,s,bank,count,NULL);
 }
 
 int royale_surface(const uint8_t *p,int w,int h,int s,const uint8_t *anchors,int bytes) {

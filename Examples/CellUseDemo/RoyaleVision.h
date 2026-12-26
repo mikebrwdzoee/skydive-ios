@@ -12,8 +12,10 @@ int royale_meter(const uint8_t *pixels, int width, int height, int stride,
                  double left, double right, double y);
 int royale_choice(const int32_t *costs, const int32_t *roles,
                   int elixir, int reserve, int intent);
-// Bits 0 and 1 indicate possible threats below the river. Bits 2...9
-// indicate known enemy samples near upper arena health bars.
+// Left/right pairs: 0-1 incoming, 10-11 approaching, 12-13 deep (also incoming),
+// 14-15 far, 16-17 multiple nearby badges. Bits 2-9 are matching sample IDs.
+// Optional perLane receives two sample masks in the same bit positions.
+int royale_watch(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count,int32_t *perLane);
 int royale_arena(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count);
 // -1 unknown HUD, 0 clear, 1 deployment boundary visible.
 int royale_surface(const uint8_t *p,int w,int h,int stride,const uint8_t *anchors,int bytes);

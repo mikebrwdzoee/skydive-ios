@@ -1,16 +1,27 @@
 import Foundation
+#if os(iOS)
 import ActivityKit
+#endif
 
 extension PracticeDeck {
     func cue(_ reading:PracticeReading, lanes:Int, threat:Int32 = 0, anticipated:Int32 = 0, plan:PushPlan = PushPlan()) -> ArenaCue {
         guard reading.elixir >= 0 else { return .waiting }
-        let defense = (lanes & 3) != 0 || plan.lane != 0
+        let lanes = (lanes & 3) | plan.danger
+        let defense = lanes != 0 || plan.lane != 0
+        // Reserve elixir while a distant unit is still on the opponent's side.
+        if !defense && plan.far != 0 { return .waiting }
         let side = defense ? plan.defenseSide(lanes & 3) :
-            ((plan.supporting || plan.counter) && plan.lastLane != 0 ? plan.lastLane : plan.towers.pressure)
-        let follow = !defense && (plan.supporting || plan.counter)
+            (plan.hasFront ? plan.frontLane : plan.towers.pressure)
+        let follow = !defense && plan.hasFront
         let focus = defense ? 1 : (reading.elixir >= 8 ? 2 : intent)
         let cards = reading.hand
-        if defense && side == plan.recentGuard && plan.guardUntil.timeIntervalSinceNow > 1.1 { return .waiting }
+        if defense && plan.covered[side-1] > Date() { return .waiting }
+        let behind = plan.hasFront && side == plan.frontLane
+        let earlyTank = behind && plan.supporting && plan.frontAge < 5.5
+        if follow && (earlyTank || plan.frontAge < 1.6) { return .waiting }
+        let crowd = plan.groups & side != 0
+        let nearby = plan.close & side != 0
+        let urgent = plan.deep & side != 0
         if !defense && !follow && intent == 2 {
             // Build a reserve before starting a push. Don't spend the eighth pip on a lone support.
             if reading.elixir < 8 { return .waiting }
@@ -22,7 +33,17 @@ extension PracticeDeck {
         for (i,entry) in cards.enumerated() {
             guard let candidate = entry else { continue }
             let n = candidate.name.lowercased()
-            // Spell selection lacks the normal troop placement boundary.
+            if candidate.cost > reading.elixir { continue }
+            if n == "tornado" || n == "barbarian barrel" {
+                guard defense && nearby else { continue }
+                let tornado = n == "tornado"
+                if !tornado && threat == 1 { continue }
+                if !tornado && threat == 0 && !crowd && !urgent { continue }
+                if tornado && !urgent && !crowd && threat != 1 { continue }
+                let score: Int32 = tornado ? (urgent && crowd ? 92 : 52) : (threat == 3 ? 102 : 42)
+                if score > best { best = score; index = i }
+                continue
+            }
             if ["tornado","barrel","fireball","rocket","arrows","poison","zap","log","freeze","lightning"].contains(where:{n.contains($0)}) { continue }
             let kind:Int32
             if n.contains("collector") || n.contains("pump") { kind = 5 }
@@ -31,22 +52,34 @@ extension PracticeDeck {
             else if n.contains("archer") || n.contains("dragon") || n.contains("musketeer") { kind = 2 }
             else if n.contains("lumber") || n.contains("knight") { kind = 1 }
             else { kind = 0 }
+            if defense {
+                // Unidentified attacks get a unit capable of targeting air as well as ground.
+                guard (1...3).contains(kind) else { continue }
+                if kind == 1 && (threat == 1 || (threat == 0 && !urgent && plan.lane == 0) || (!nearby && plan.lane == 0)) { continue }
+                let value: Int32
+                if kind == 1 { value = threat == 2 || threat == 4 ? 100 : 34 }
+                else if kind == 3 { value = crowd || threat == 2 || threat == 3 ? 108 : 85 }
+                else if n.contains("archer") { value = 95 }
+                else { value = 78 }
+                if value > best { best = value; index = i }
+                continue
+            }
             if kind == 5 && (plan.pumpUntil > Date() || !plan.towers.canPump || (plan.towers.behind && reading.elixir < 9)) { continue }
-            if plan.supporting && kind >= 4 { continue }
+            if follow && kind >= 4 { continue }
             if follow && reading.elixir < 9 {
-                let buffer = plan.supporting && plan.supportCount == 0 ? 0 : reserve
+                let buffer = 2
                 if candidate.cost + buffer > reading.elixir { continue }
             }
             let reinforce = follow && (kind < 4 || reading.elixir < 9)
             var score = royale_priority(Int32(candidate.cost),Int32(candidate.role),kind,Int32(reading.elixir),
-                                        Int32(reserve),Int32(focus),defense || reinforce ? 1 : 0,defense ? threat : 0,anticipated)
+                                        Int32(reserve),Int32(focus),reinforce ? 1 : 0,0,anticipated)
             guard score >= 0 else { continue }
             score += plan.bonus(n,defense,threat)
-            if defense && threat == 3 && kind == 3 { score += 18 }
+
             if follow && (kind==2 || kind==3) { score += 20 }
             if plan.supporting && !defense && kind == 3 { score += 16 }
             if plan.counter && !defense && kind == 1 { score += 26 }
-            if !defense && !follow && kind == 1 { score -= 8 }
+            if !follow && kind == 1 { score -= 8 }
             if kind==4 && reading.elixir >= 9 && anticipated==0 && cards.contains(where:{ $0?.role == 1 }) { score += 12 }
             if kind==5 && (anticipated != 0 || plan.towers.behind) { score -= 20 }
             if plan.towers.behind && !defense && kind == 4 && reading.elixir >= 9 { score += 10 }
@@ -61,21 +94,28 @@ extension PracticeDeck {
         let rearX:Double = clearOfPump ? (right ? 466 : 243) : (right ? 539 : 170)
         let point: (Double,Double,String)
 
-        if name.contains("collector") || name.contains("pump") {
+        if name == "tornado" {
+            point = (right ? 448 : 261,urgent ? 875 : 766,lane + " pull toward center")
+        } else if name == "barbarian barrel" {
+            point = (right ? 554 : 155,urgent ? 887 : 828,lane + " roll along lane")
+        } else if name.contains("collector") || name.contains("pump") {
             if defense { return .waiting }
             point = plan.towers.safeSide == 1 ? (150,1099,"Behind left tower") : (559,1099,"Behind right tower")
         } else if name.contains("golem") || name.contains("giant") {
             if defense { return .waiting }
             point = (rearX,1112,lane + " rear push")
         } else if name.contains("archer") || name.contains("dragon") || name.contains("rider") {
-            if plan.supporting && !defense {
-                // Stagger reinforcements as the push advances, clear of both 2v2 kings.
-                let late = plan.pushUntil.timeIntervalSinceNow < 6
-                point = (right ? 465 : 244,late ? 848 : 944,lane + " behind Golem")
-            } else if plan.counter && !defense {
-                point = (right ? 497 : 212,854,lane + " counter support")
+            // Normalized portrait y increases toward our back edge. Keep support
+            // behind the estimated front, with room beside the Princess Tower.
+            let supportX: Double = right ? 484 : 225
+            if behind {
+                let y: Double
+                if earlyTank || plan.frontAge < 2 { y = 1130 }
+                else if plan.supporting { y = plan.frontAge < 11 ? 1100 : 1045 }
+                else { y = plan.frontAge < 4 ? 1060 : 939 }
+                point = (supportX,y,lane + " rear cover")
             } else if defense {
-                point = (right ? 447 : 262,918,lane + " support, toward center")
+                point = (right ? 448 : 261,urgent ? 968 : (nearby ? 918 : 1052),lane + " ranged defense")
             } else {
                 point = (rearX,1100,lane + " rear support")
             }
@@ -90,6 +130,7 @@ extension PracticeDeck {
     }
 }
 
+#if os(iOS)
 @MainActor final class ArenaIsland {
     private var identifier: String?
     private var last = ArenaCue.waiting
@@ -124,3 +165,5 @@ extension PracticeDeck {
         Task { await Self.close(identifier) }
     }
 }
+
+#endif

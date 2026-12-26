@@ -17,20 +17,22 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
         return items
     }
 
-    static func inspect(_ screen:PreparedScreen, samples:[Self], center:CGPoint? = nil) -> (Int,[UInt8]) {
+    static func inspect(_ screen:PreparedScreen, samples:[Self], center:CGPoint? = nil) -> (Int,[UInt8],[Int32]) {
         let p = screen.buffer
         guard CVPixelBufferGetPixelFormatType(p) == kCVPixelFormatType_32BGRA,
-              CVPixelBufferLockBaseAddress(p,.readOnly) == kCVReturnSuccess else { return (0,[]) }
+              CVPixelBufferLockBaseAddress(p,.readOnly) == kCVReturnSuccess else { return (0,[],[0,0]) }
         defer { CVPixelBufferUnlockBaseAddress(p,.readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(p)?.assumingMemoryBound(to:UInt8.self) else { return (0,[]) }
+        guard let base = CVPixelBufferGetBaseAddress(p)?.assumingMemoryBound(to:UInt8.self) else { return (0,[],[0,0]) }
         let w = Int32(CVPixelBufferGetWidth(p)), h = Int32(CVPixelBufferGetHeight(p))
         let s = Int32(CVPixelBufferGetBytesPerRow(p))
         if let center {
             var feature = [UInt8](repeating:0,count:144)
             let ok = royale_sample(base,w,h,s,Double(center.x),Double(center.y),0.08,&feature)
-            return (0,ok ? feature : [])
+            return (0,ok ? feature : [],[0,0])
         }
-        return (Int(royale_arena(base,w,h,s,samples.flatMap(\.feature),Int32(samples.count))),[])
+        var sides: [Int32] = [0,0]
+        let raw = royale_watch(base,w,h,s,samples.flatMap(\.feature),Int32(samples.count),&sides)
+        return (Int(raw),[],sides)
     }
 }
 
@@ -162,7 +164,15 @@ struct RoyaleCoach {
             summary = "Meter unclear. Check your markers."
             return nil
         }
-        let mask = RivalSample.inspect(screen,samples:samples).0
+        let (mask,_,sides) = RivalSample.inspect(screen,samples:samples)
+        var kinds: [Int32] = [0,0]
+        for side in 0..<2 {
+            for i in samples.indices where Int(sides[side]) & (4 << i) != 0 {
+                let kind = Self.classify(samples[i].name)
+                if kinds[side] != 1 && kind != 0 { kinds[side] = kind }
+            }
+        }
+        plan.observe(mask,kinds:kinds,at:lastFrame)
         let stable = mask & previous
         previous = mask
         var enemy = ""
@@ -174,17 +184,20 @@ struct RoyaleCoach {
             if gap > 6 { enemy += " Possible " + log(name) + "." }
         }
         let amount = reading.elixir
-        let lanes = stable & 3
+        let lanes = plan.danger
         if -contact.timeIntervalSinceNow > 6 { threat = 0 }
-        let target = deck.cue(reading,lanes:mask & 3,threat:threat,anticipated:anticipated,plan:plan)
-        if target == previousCue && (mask & 3) == lanes { cue = target }
+        let side = plan.defenseSide(lanes)
+        if side > 0 { threat = plan.types[side-1] }
+        let target = deck.cue(reading,lanes:lanes,threat:threat,anticipated:anticipated,plan:plan)
+        if target == previousCue { cue = target }
         previousCue = target
         let defending = lanes != 0
         var tip = defending ? Self.lanes(lanes) + ". " : ""
+        if plan.far != 0 && lanes == 0 { tip += Self.lanes(plan.far) + " forming. " }
         if cue.slot > 0 {
             tip += cue.name + ". " + cue.location + "."
         } else if defending { tip += "Check defense." }
-        else if amount >= 9 { tip = "Near full. Check your hand." }
+        else if plan.far == 0 && amount >= 9 { tip = "Near full. Check your hand." }
         summary = "\(amount) elixir. " + tip + plan.towers.note
         defer { pendingAmount = amount }
         let urgent = defending && lastLane != lanes

@@ -35,13 +35,27 @@ static void check_health(void){
  memset(img,0,sizeof img);
  puts("PASS: 48 tower readings, missing badges and invalid inputs");
 }
+static void level(int x,int y){
+ for(int j=-10;j<=10;j++) for(int i=-10;i<=10;i++){
+  int white=j>=-6 && j<=6 && ((i>=-6 && i<=-2) || (i>=2 && i<=6));
+  uint8_t *q=img[y+j][x+i];
+  q[0]=white?255:62; q[1]=white?255:20; q[2]=white?255:143;
+ }
+}
 int main(){
+ level(160,708);level(160,745);level(550,647);level(550,684);
+ int both=check(NULL,0);
+ assert((both&3)==3 && ((both>>16)&3)==3);
+ memset(img,0,sizeof img);
+ level(260,300);assert(check(NULL,0)==(1<<14));
+ memset(img,0,sizeof img);
+ puts("PASS: full health enemy badges on both lanes and early warning");
  check_health();
  assert(check(NULL,0)==0);
- bar(140,780,44,7);assert(check(NULL,0)==1);
- bar(540,890,46,8);assert(check(NULL,0)==3);
+ bar(140,780,44,7);assert(check(NULL,0)==(1|(1<<12)));
+ bar(540,890,46,8);assert(check(NULL,0)==(3|(3<<12)));
  memset(img,0,sizeof img);
- bar(570,800,48,8);assert(check(NULL,0)==2);
+ bar(570,800,48,8);assert(check(NULL,0)==(2|(2<<12)));
  memset(img,0,sizeof img);
  bar(160,798,150,6);bar(500,810,48,40);assert(check(NULL,0)==0);
  memset(img,0,sizeof img);
@@ -50,9 +64,9 @@ int main(){
  for(int k=0;k<3;k++)img[y][x][k]=((x/9+y/10)%2)*180+40;
  uint8_t bank[288];
  assert(royale_sample(&img[0][0][0],W,H,W*4,.25,(500+.06*W)/H,.08,bank));
- assert(check(bank,1)==4);
- memcpy(bank+144,bank,144);assert(check(bank,2)==0);
- memset(bank,0,144);assert(check(bank,2)==8);
+ assert(check(bank,1)==(4|1024));
+ memcpy(bank+144,bank,144);assert(check(bank,2)==1024);
+ memset(bank,0,144);assert(check(bank,2)==(8|1024));
  assert(check(NULL,1)==0);
  int32_t costs[]={2,4,5,3},roles[]={3,1,2,1};
  assert(royale_choice(costs,roles,8,3,2)==2);

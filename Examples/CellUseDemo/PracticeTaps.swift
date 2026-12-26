@@ -22,6 +22,11 @@ import DeviceHubMedia
     private var previous = ArenaCue.waiting
     private var spent: UUID?
     private var pendingPlay: (String,Int,String,Int,Int)?
+    // A missed action earns one new decision, never a replay of either tap.
+    private var retryUsed = false
+    private var recovery: (slot:Int,card:PracticeCard)?
+    private var neutralFrames = 0
+    private var selectedSince: Date?
     var confirmed: (String,Int,String)?
     private var invalid = 0
     private var token = UUID()
@@ -54,6 +59,10 @@ import DeviceHubMedia
     }
     func arm() {
         pendingPlay = nil
+        recovery = nil
+        retryUsed = false
+        neutralFrames = 0
+        selectedSince = nil
         confirmed = nil
         placementMS = 0
         processed = Date()
@@ -96,7 +105,23 @@ import DeviceHubMedia
         disarm()
         return reason + ". Taps off."
     }
-    func step(_ model:ProbeModel, coach:RoyaleCoach) async -> String? {
+    private func recheck(_ slot:Int, _ card:PracticeCard, cancelledPlay:Bool = false) -> String? {
+        if !cancelledPlay && retryUsed {
+            disarm()
+            return "Repeated missed play. Check selection. Taps off."
+        }
+        if !cancelledPlay { retryUsed = true }
+        recovery = (slot,card)
+        neutralFrames = 0
+        previous = .waiting
+        spent = nil
+        pendingPlay = nil
+        processed = Date()
+        verifyBy = processed.addingTimeInterval(2)
+        diagnostic = cancelledPlay ? "Threat appeared · checking hand" : "Checking missed play"
+        return nil
+    }
+    func step(_ model:ProbeModel, coach:RoyaleCoach, cancelled: @MainActor () -> Bool = { false }) async -> String? {
         guard armed else { return nil }
         let sessionToken = token
         guard let device = model.session, model.backgrounded, model.inputReady,
@@ -107,11 +132,11 @@ import DeviceHubMedia
         let cue = coach.cue
         let deck = coach.deck
         func valid(_ stamp:Date) -> Bool {
-            !Task.isCancelled && self.armed && self.token == sessionToken && model.backgrounded &&
+            !Task.isCancelled && !cancelled() && self.armed && self.token == sessionToken && model.backgrounded &&
             model.session?.id == device.id && model.inputReady && model.latestFrame?.metadata.orientation == .portrait &&
             (0...0.35).contains(-stamp.timeIntervalSinceNow) && !UserDefaults.standard.bool(forKey:"practice.enabled")
         }
-        guard let frame = model.latestFrame, valid(frame.metadata.receivedAt) else { return nil }
+        guard let frame = model.latestFrame, frame.metadata.generation.rawValue == device.id.rawValue, valid(frame.metadata.receivedAt) else { return nil }
         guard frame.metadata.receivedAt > processed else { return nil }
         processed = frame.metadata.receivedAt
         waitingSince = nil
@@ -124,38 +149,74 @@ import DeviceHubMedia
         let code = same ? coach.layout : Self.surface(screen)
         diagnostic = Self.label(code)
         guard code >= 0 && code < 4 else { return pause(diagnostic) }
-        if code % 2 == 1 { previous = .waiting; return nil }
-        if profile != Int(code) { previous = .waiting; profile = Int(code) }
+        guard profile < 0 || profile == Int(code)/2 else {
+            disarm()
+            return "Arena changed. Taps off."
+        }
+        profile = Int(code)/2
+        if code % 2 == 1 {
+            previous = .waiting
+            neutralFrames = 0
+            if selectedSince == nil { selectedSince = processed }
+            if let since = selectedSince, processed.timeIntervalSince(since) >= 2 {
+                disarm()
+                return "Deselect the card. Taps off."
+            }
+            return nil
+        }
+        selectedSince = nil
         guard let read = (same ? coach.cachedRead : deck.read(screen)), read.elixir >= 0 else {
             previous = .waiting
+            neutralFrames = 0
             diagnostic = "Waiting for elixir"
             return nil
         }
         if cue.slot == 0 { diagnostic += " · waiting for playable card" }
         invalid = 0
-        if let spent {
-            guard !read.hand.contains(where:{ $0?.id == spent }) else {
-                if Date() >= verifyBy { disarm(); return "Play unverified. Taps off." }
-                return nil
-            }
-            if let play = pendingPlay, read.hand[play.3] != nil || read.elixir <= play.4 {
-                confirmed = (play.0,play.1,play.2)
-            }
-            if confirmed == nil {
-                if Date() < verifyBy { return nil }
+        if let check = recovery {
+            guard Date() < verifyBy else {
                 disarm()
-                return "Play unverified. Taps off."
+                return "Check the selected card. Taps off."
             }
-            pendingPlay = nil
-            self.spent = nil
-            // Let the coach apply this play before planning the next one.
+            let neutral = read.hand[check.slot] != nil &&
+                !deck.hasRaisedCard(screen,slot:check.slot,card:check.card)
+            neutralFrames = neutral ? neutralFrames + 1 : 0
+            if neutralFrames >= 2 { recovery = nil }
+            return nil
+        }
+        if let spent, let play = pendingPlay {
+            let oldCard = read.hand[play.3]
+            if !read.hand.contains(where:{ $0?.id == spent }) &&
+                (oldCard != nil || read.elixir <= play.4) {
+                confirmed = (play.0,play.1,play.2)
+                pendingPlay = nil
+                self.spent = nil
+                retryUsed = false
+            } else if Date() >= verifyBy {
+                guard let card = oldCard, card.id == spent, read.elixir > play.4 else {
+                    disarm()
+                    return "Play unverified. Taps off."
+                }
+                return recheck(play.3,card)
+            }
             return nil
         }
         let stable = same || previous == cue
         previous = cue
-        guard stable, cue.slot > 0, Date() >= next, let card = read.hand[cue.slot-1],
-              card.name == cue.name, read.elixir >= card.cost,
-              deck.cue(read,lanes:RivalSample.inspect(screen,samples:[]).0 & 3, threat:coach.threat, anticipated:coach.anticipated,plan:coach.plan) == cue else { return nil }
+        guard stable, cue.slot > 0, read.hand.indices.contains(cue.slot-1), Date() >= next,
+              let card = read.hand[cue.slot-1], card.name == cue.name, read.elixir >= card.cost else { return nil }
+        func incoming(_ image:PreparedScreen) -> Int {
+            let raw = RivalSample.inspect(image,samples:[]).0
+            return (raw & 3) | ((raw >> 10) & 3)
+        }
+        let visible = incoming(screen)
+        let lanes = coach.plan.danger | visible
+        let defending = coach.plan.lane != 0 || lanes != 0
+        guard deck.cue(read,lanes:lanes,threat:coach.threat,anticipated:coach.anticipated,plan:coach.plan) == cue else { return nil }
+        let name = card.name.lowercased()
+        let spell = name.contains("tornado") || name.contains("barbarian barrel")
+        let lane = cue.x < 0.5 ? 1 : 2
+        if spell && (visible & lane == 0 || deck.hasRaisedCard(screen,slot:cue.slot-1,card:card)) { return nil }
         let point = deck.points[cue.slot-1]
         guard abs(Double(point.x)-Double(PracticeDeck.calibratedPoints[cue.slot-1].x)) < 0.03,
               (0.85...0.91).contains(Double(point.y)), (0.48...0.74).contains(cue.y) else { return nil }
@@ -174,9 +235,14 @@ import DeviceHubMedia
             try await tap(Double(point.x),Double(point.y),frame.metadata.receivedAt)
             // A frame can arrive before the input transport acknowledges the tap.
             var inspected = sent
+            var lastDanger = 0
+            var spellFrames = 0
+            var sawSelection = false
             while Date().timeIntervalSince(sent) < 1.35 {
                 guard armed, token == sessionToken, !Task.isCancelled else { return nil }
+                if cancelled() { break }
                 guard let after = model.latestFrame,
+                      after.metadata.generation.rawValue == device.id.rawValue,
                       after.image.width == w, after.image.height == h else { break }
                 guard valid(after.metadata.receivedAt), after.metadata.receivedAt > inspected else {
                     try await Task.sleep(for:.milliseconds(12))
@@ -185,20 +251,46 @@ import DeviceHubMedia
                 inspected = after.metadata.receivedAt
                 guard let check = await renderer.prepare(after.image,time:after.metadata.receivedAt,compareWith:nil) else { break }
                 let phase = Self.surface(check)
-                if phase == code || phase < 0 { continue }
-                guard phase == code + 1 else { break }
+                guard valid(inspected) else { break }
+                if phase < 0 { spellFrames = 0; lastDanger = 0; continue }
+                guard phase == code || phase == code + 1 else { break }
+                let selected = spell ? (phase == code && deck.hasRaisedCard(check,slot:cue.slot-1,card:card)) : phase == code + 1
+                guard selected else { spellFrames = 0; lastDanger = 0; continue }
+                sawSelection = true
                 guard let current = lifted.read(check), current.elixir >= card.cost,
-                      current.hand[cue.slot-1]?.id == card.id else { continue }
+                      current.hand[cue.slot-1]?.id == card.id else {
+                    spellFrames = 0
+                    lastDanger = 0
+                    continue
+                }
+                let now = incoming(check)
+                if spell {
+                    // A spell has no troop boundary. Both raised portrait and
+                    // target lane must persist on two different fresh frames.
+                    guard now & lane != 0 else { spellFrames = 0; continue }
+                    spellFrames += 1
+                    if spellFrames < 2 { continue }
+                } else if !defending && now != 0 {
+                    // A second sighting can interrupt a push before spending.
+                    if lastDanger & now == 0 { lastDanger = now; continue }
+                    guard deck.hasRaisedCard(check,slot:cue.slot-1,card:card) else { continue }
+                    try await tap(Double(point.x),Double(point.y),inspected)
+                    guard armed, token == sessionToken else { return nil }
+                    return recheck(cue.slot-1,card,cancelledPlay:true)
+                }
                 try await tap(cue.x,cue.y,after.metadata.receivedAt)
+                guard armed, token == sessionToken else { return nil }
                 processed = Date()
                 placementMS = Int(processed.timeIntervalSince(sent)*1000)
-                verifyBy = processed.addingTimeInterval(4)
+                verifyBy = processed.addingTimeInterval(1.5)
                 previous = .waiting
                 spent = card.id
-                let defending = coach.plan.lane != 0 || (coach.previous & 3) != 0
-                pendingPlay = (card.name,cue.x < 0.5 ? 1 : 2,coach.plan.context(card.name,defending,coach.threat),cue.slot-1,read.elixir-card.cost+1)
+                pendingPlay = (card.name,lane,coach.plan.context(card.name,defending,coach.threat),cue.slot-1,read.elixir-card.cost+1)
                 next = processed.addingTimeInterval(0.48)
                 return nil
+            }
+            if !sawSelection && valid(inspected) && inspected > sent {
+                return recheck(cue.slot-1,card)
             }
         } catch { }
         guard armed, token == sessionToken else { return nil }

@@ -10,8 +10,40 @@ struct PushPlan {
     var supportCount = 0
     var pumpLane = 0
     var pumpUntil = Date.distantPast
-    var recentGuard = 0
-    var guardUntil = Date.distantPast
+    var danger = 0
+    var far = 0
+    var close = 0
+    var deep = 0
+    var groups = 0
+    var types: [Int32] = [0,0]
+    private var seenUntil = [Date.distantPast,Date.distantPast]
+    private var knownUntil = [Date.distantPast,Date.distantPast]
+    private var farUntil = [Date.distantPast,Date.distantPast]
+    var covered = [Date.distantPast,Date.distantPast]
+    var frontLane = 0
+    var frontSince = Date.distantPast
+    var frontAge: Double { -frontSince.timeIntervalSinceNow }
+    var hasFront: Bool { frontLane != 0 && frontAge < (supporting ? 16 : 7) }
+    mutating func observe(_ raw:Int, kinds:[Int32], at time:Date) {
+        let near = raw & 3
+        let incoming = near | ((raw >> 10) & 3)
+        close = near
+        deep = (raw >> 12) & 3
+        groups = (raw >> 16) & 3
+        far = 0
+        danger = 0
+        for i in 0..<2 {
+            let bit = 1 << i
+            if (raw >> 14) & bit != 0 { farUntil[i] = time.addingTimeInterval(1.1) }
+            if incoming & bit != 0 { seenUntil[i] = time.addingTimeInterval(0.85) }
+            if time < farUntil[i] { far |= bit }
+            if time < seenUntil[i] { danger |= bit }
+            if kinds[i] != 0 {
+                types[i] = kinds[i]
+                knownUntil[i] = time.addingTimeInterval(3)
+            } else if time >= knownUntil[i] { types[i] = 0 }
+        }
+    }
     var defenseUntil = Date.distantPast
     var laneUntil = Date.distantPast
     var directedLane = 0
@@ -22,7 +54,14 @@ struct PushPlan {
     // When both lanes are under pressure cover the second lane before stacking.
     func defenseSide(_ mask:Int) -> Int {
         if lane != 0 { return lane }
-        if mask == 3 && guardUntil > Date() && recentGuard != 0 { return 3 - recentGuard }
+        if mask == 3 {
+            let now = Date()
+            if (covered[0] > now) != (covered[1] > now) { return covered[0] > now ? 2 : 1 }
+            if deep == 1 || deep == 2 { return deep }
+            if close == 1 || close == 2 { return close }
+            if types[0] == 1 && types[1] != 1 { return 1 }
+            if types[1] == 1 && types[0] != 1 { return 2 }
+        }
         return towers.priority(mask)
     }
     var games:Int { weights["matches"] ?? 0 }
@@ -43,6 +82,11 @@ struct PushPlan {
             pumpLane = lane
             pumpUntil = now.addingTimeInterval(60)
         }
+        if card.contains("golem") || card.contains("giant") ||
+            (!supporting && (card.contains("lumber") || card.contains("knight") || card.contains("barbarian barrel"))) {
+            frontSince = now
+            frontLane = lane
+        }
         if card.contains("golem") {
             pushUntil = now.addingTimeInterval(15)
             lastLane = lane
@@ -51,8 +95,7 @@ struct PushPlan {
             supportCount += 1
         }
         if context.hasPrefix("defense-") {
-            recentGuard = lane
-            guardUntil = now.addingTimeInterval(2)
+            covered[lane-1] = now.addingTimeInterval(deep & lane != 0 ? 1.25 : 2.4)
             defenseUntil = now.addingTimeInterval(8)
             if !supporting { lastLane = lane }
         } else {

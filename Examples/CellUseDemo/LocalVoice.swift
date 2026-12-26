@@ -365,7 +365,7 @@ private actor ScreenReader {
                 }
                 guard coach.lastFrame > prior else { continue }
                 if taps.armed && heard.isEmpty {
-                    let actionReport = await taps.step(model,coach:coach)
+                    let actionReport = await taps.step(model,coach:coach,cancelled:{ Self.normalize(self.heard).contains("stop") || Self.normalize(self.heard).contains("cancel") })
                     if let play = taps.confirmed {
                         coach.plan.played(play.0,lane:play.1,context:play.2)
                         taps.confirmed = nil

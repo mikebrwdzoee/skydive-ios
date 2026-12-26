@@ -69,7 +69,46 @@ import CoreVideo
         print("PASS: tower confidence, occlusions, capture stalls, lane choices, recovery and 2v2")
     }
 
+    static func checkDefense() {
+        var plan = PushPlan()
+        var deck = PracticeDeck()
+        deck.intent = 2
+        let bow = PracticeCard(name:"Archers",cost:3,role:1,feature:[])
+        let tank = PracticeCard(name:"Golem",cost:8,role:2,feature:[])
+        let melee = PracticeCard(name:"Lumberjack",cost:4,role:2,feature:[])
+        let spell = PracticeCard(name:"Tornado",cost:3,role:1,feature:[])
+        func choice(_ cards:[PracticeCard?], _ threat:Int32 = 0) -> ArenaCue {
+            let reading = PracticeReading(features:[],hand:cards,elixir:10,tip:nil)
+            return deck.cue(reading,lanes:plan.danger,threat:threat,plan:plan)
+        }
+        let now = Date()
+        plan.observe(1<<14,kinds:[1,0],at:now)
+        precondition(choice([tank,bow]) == .waiting)
+        plan.observe(1<<10,kinds:[0,0],at:now.addingTimeInterval(0.2))
+        precondition(plan.types[0] == 1 && choice([tank,melee,bow],1).slot == 3)
+        plan.observe(3,kinds:[1,0],at:now.addingTimeInterval(0.4))
+        precondition(choice([melee,spell],1).slot == 2)
+        precondition(choice([tank,melee],1) == .waiting)
+        plan.played("Archers",lane:1,context:"defense-1")
+        precondition(choice([tank,bow]).x > 0.5)
+        plan = PushPlan()
+        plan.played("Golem",lane:2,context:"open-golem")
+        precondition(choice([bow]) == .waiting)
+        plan.frontSince = now.addingTimeInterval(-7)
+        let support = choice([bow])
+        precondition(support.slot == 1 && support.y > 0.70 && support.x > 0.5)
+        plan.observe(1,kinds:[0,0],at:now)
+        let intercept = choice([tank,bow,melee])
+        precondition(intercept.slot == 2 && intercept.x < 0.5)
+        plan = PushPlan()
+        plan.played("Lumberjack",lane:1,context:"defense-4")
+        plan.frontSince = now.addingTimeInterval(-3)
+        precondition(choice([bow]).location.contains("rear cover"))
+        print("PASS: early warning, air defense, split lanes and rear support")
+    }
+
     static func main() throws {
+        checkDefense()
         var cycle = MatchLifecycle()
         let intro = Date()
         cycle.start(at:intro)

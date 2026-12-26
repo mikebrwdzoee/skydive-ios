@@ -173,3 +173,25 @@ extension PracticeDeck {
         return result
     }
 }
+
+extension PracticeDeck {
+    // Spells can lift a portrait without showing the troop placement boundary.
+    func hasRaisedCard(_ screen:PreparedScreen, slot:Int, card:PracticeCard) -> Bool {
+        guard (0..<4).contains(slot), points.indices.contains(slot) else { return false }
+        var lifted = self
+        lifted.points[slot].y -= 20.0/1536.0
+        guard let high = lifted.read(screen), high.hand[slot]?.id == card.id,
+              let normal = read(screen) else { return false }
+        let h = high.features[slot], n = normal.features[slot]
+        guard h.count == 144 && n.count == 144 else { return false }
+        func error(_ bytes:[UInt8]) -> Int {
+            func distance(_ ref:[UInt8]) -> Int {
+                zip(bytes,ref).reduce(0) { total, pair in total + abs(Int(pair.0)-Int(pair.1)) }
+            }
+            let main = distance(card.feature)
+            guard let alternate = card.alternate, alternate.count == 144 else { return main }
+            return min(main,distance(alternate))
+        }
+        return error(h) + 144*4 < error(n)
+    }
+}
