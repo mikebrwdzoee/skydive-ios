@@ -28,6 +28,12 @@ extension PracticeDeck {
         let crowd = plan.groups & side != 0
         let nearby = plan.close & side != 0
         let urgent = plan.deep & side != 0
+        let oppositeNeedsCover = lanes == 3 && plan.covered[2-side] <= Date()
+        let chain = defense && crowd && nearby && plan.electroUntil[side-1] > Date()
+        let canSplit = oppositeNeedsCover && plan.solo && plan.close == 0 && !plan.hasFront
+        // Preserve a cheap answer in the opposite lane when we have a choice.
+        let cheapCover = cards.contains { $0?.name.lowercased() == "archers" && reading.elixir >= 3 }
+        if !defense && !follow && !plan.quiet && plan.startTime != nil { return .waiting }
         if !defense && !follow && intent == 2 {
             // Build a reserve before starting a push. Don't spend the eighth pip on a lone support.
             if reading.elixir < 8 { return .waiting }
@@ -48,7 +54,9 @@ extension PracticeDeck {
                 if !tornado && threat == 1 { continue }
                 if !tornado && threat == 0 && !crowd && !urgent { continue }
                 if tornado && !urgent && !crowd && threat != 1 { continue }
-                let score: Int32 = tornado ? (urgent && crowd ? 92 : 52) : (threat == 3 ? 102 : 42)
+                let score: Int32
+                if tornado { score = chain && !oppositeNeedsCover ? 121 : (urgent && crowd ? 92 : 52) }
+                else { score = threat == 3 ? 118 : 42 }
                 if score > best { best = score; index = i }
                 continue
             }
@@ -57,7 +65,7 @@ extension PracticeDeck {
             if n.contains("collector") || n.contains("pump") { kind = 5 }
             else if n.contains("golem") || n.contains("giant") { kind = 4 }
             else if n.contains("electro") { kind = 3 }
-            else if n.contains("archer") || n.contains("dragon") || n.contains("musketeer") { kind = 2 }
+            else if n.contains("archer") || n.contains("dragon") || n.contains("musketeer") || (n == "spirit empress" && candidate.cost >= 6) { kind = 2 }
             else if n.contains("lumber") || n.contains("knight") { kind = 1 }
             else { kind = 0 }
             if defense {
@@ -69,15 +77,26 @@ extension PracticeDeck {
                 else if kind == 3 { value = crowd || threat == 2 || threat == 3 ? 108 : 85 }
                 else if n.contains("archer") { value = 95 }
                 else { value = 78 }
+                var tactical = value
+                if n.contains("archer") && canSplit { tactical = 122 }
+                if oppositeNeedsCover && !urgent && cheapCover && candidate.cost > 3 && reading.elixir-candidate.cost < 3 {
+                    tactical -= 25
+                }
+                // Keep the six-elixir flying form for an isolated tank when
+                // there is enough left to react in the other lane.
+                if (n == "dragon rider" || n == "spirit empress") && threat == 2 && !crowd &&
+                   !oppositeNeedsCover && reading.elixir >= 9 { tactical = 115 }
                 let learned = plan.bonus(n,true,threat)
-                let adjusted = value + max(-4,min(4,learned))
+                let adjusted = tactical + max(-4,min(4,learned))
                 if adjusted > best { best = adjusted; index = i }
                 continue
             }
+            if kind == 4 && (reading.elixir < 10 || plan.counter) { continue }
+            if kind == 5 && (plan.late || reading.elixir < 9 || plan.counter) { continue }
             if kind == 5 && (plan.pumpUntil > Date() || !plan.towers.canPump || (plan.towers.behind && reading.elixir < 9)) { continue }
             if follow && kind >= 4 { continue }
             if follow && reading.elixir < 9 {
-                let buffer = 2
+                let buffer = plan.late && anticipated == 0 ? 2 : max(3,reserve)
                 if candidate.cost + buffer > reading.elixir { continue }
             }
             let reinforce = follow && (kind < 4 || reading.elixir < 9)
@@ -86,6 +105,8 @@ extension PracticeDeck {
             guard score >= 0 else { continue }
             score += plan.bonus(n,defense,threat)
 
+            if kind == 5 && !plan.late && !plan.towers.behind && anticipated == 0 { score += 30 }
+            if kind == 4 && plan.late { score += 20 }
             if follow && (kind==2 || kind==3) { score += 20 }
             if plan.supporting && !defense && kind == 3 { score += 16 }
             if plan.counter && !defense && kind == 1 { score += 26 }
@@ -104,12 +125,16 @@ extension PracticeDeck {
         let rearX:Double = clearOfPump ? (right ? 466 : 243) : (right ? 539 : 170)
         let point: (Double,Double,String)
 
-        if name == "tornado" && canPull && approaching {
+        if name == "archers" && canSplit {
+            point = (right ? 361 : 348,970,"Split Archers in front of King")
+        } else if name == "tornado" && canPull && approaching {
             // RoyaleAPI's 18-column grid, calibrated to the solo arena.
             // I22 / J22 on the normal path, H25 / K25 on the outside.
             let wide = plan.outside & side != 0
             point = wide ? (right ? 410 : 299,1010,lane + " outside King pull") :
                            (right ? 373 : 336,920,lane + " King pull")
+        } else if name == "tornado" && chain {
+            point = (right ? 453 : 256,urgent ? 846 : 754,lane + " group for Electro Dragon")
         } else if name == "tornado" {
             point = (right ? 448 : 261,urgent ? 875 : 766,lane + " pull toward center")
         } else if name == "barbarian barrel" {
@@ -120,7 +145,7 @@ extension PracticeDeck {
         } else if name.contains("golem") || name.contains("giant") {
             if defense { return .waiting }
             point = (rearX,1112,lane + " rear push")
-        } else if name.contains("archer") || name.contains("dragon") || name.contains("rider") {
+        } else if name.contains("archer") || name.contains("dragon") || name.contains("rider") || name == "spirit empress" {
             // Normalized portrait y increases toward our back edge. Keep support
             // behind the estimated front, with room beside the Princess Tower.
             let supportX: Double = right ? 484 : 225

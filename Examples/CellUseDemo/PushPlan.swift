@@ -15,6 +15,11 @@ struct PushPlan {
     var close = 0
     var deep = 0
     var groups = 0
+    var electroUntil = [Date.distantPast,Date.distantPast]
+    var clearSince: Date?
+    var startTime: Date?
+    var late: Bool { (startTime?.timeIntervalSinceNow ?? 0) < -120 }
+    var quiet: Bool { (clearSince?.timeIntervalSinceNow ?? 0) < -1.5 }
     var towerApproach = 0
     var outside = 0
     var solo = false
@@ -32,6 +37,7 @@ struct PushPlan {
     var frontAge: Double { -frontSince.timeIntervalSinceNow }
     var hasFront: Bool { frontLane != 0 && frontAge < (supporting ? 16 : 7) }
     mutating func observe(_ raw:Int, kinds:[Int32], at time:Date) {
+        if startTime == nil { startTime = time }
         let near = raw & 3
         let incoming = near | ((raw >> 10) & 3)
         close = near
@@ -53,6 +59,8 @@ struct PushPlan {
             } else if time >= knownUntil[i] { types[i] = 0 }
             if bit == calledHog && time < callUntil && types[i] != 1 { types[i] = 5 }
         }
+        if danger != 0 || far != 0 { clearSince = nil }
+        else if clearSince == nil { clearSince = time }
     }
     var defenseUntil = Date.distantPast
     var laneUntil = Date.distantPast
@@ -88,6 +96,7 @@ struct PushPlan {
         decisions.insert(context)
         let now = Date()
         let card = name.lowercased()
+        if card.contains("electro dragon") { electroUntil[lane-1] = now.addingTimeInterval(6) }
         if card.contains("collector") || card.contains("pump") {
             pumpLane = lane
             pumpUntil = now.addingTimeInterval(60)
@@ -108,6 +117,7 @@ struct PushPlan {
             cycledUntil = now.addingTimeInterval(3)
         }
         if context.hasPrefix("defense-") {
+            if card == "archers" && danger == 3 && close == 0 && solo && !hasFront { covered[2-lane] = now.addingTimeInterval(2.4) }
             covered[lane-1] = now.addingTimeInterval(deep & lane != 0 ? 1.25 : 2.4)
             defenseUntil = now.addingTimeInterval(8)
             if !supporting { lastLane = lane }

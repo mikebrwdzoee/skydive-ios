@@ -221,7 +221,11 @@ struct RoyaleCoach {
             tip += cue.name + ". " + cue.location + "."
         } else if defending { tip += "Check defense." }
         else if plan.far == 0 && amount >= 9 { tip = "Near full. Check your hand." }
-        summary = "\(amount) elixir. " + tip + plan.towers.note
+        let after: String
+        if cue.slot > 0, let card = reading.hand[cue.slot-1] {
+            after = " · " + String(amount-card.cost) + " left"
+        } else { after = "" }
+        summary = "\(amount) elixir. " + tip + after + plan.towers.note
         defer { pendingAmount = amount }
         let urgent = defending && lastLane != lanes
         if !defending { lastLane = 0 }

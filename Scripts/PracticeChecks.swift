@@ -120,6 +120,20 @@ import CoreVideo
             plan.solo = false
             precondition(choice([bow,spell],5).slot == 1)
         }
+        let electro = PracticeCard(name:"Electro Dragon",cost:5,role:0,feature:[])
+        let pump = PracticeCard(name:"Elixir Collector",cost:6,role:2,feature:[])
+        plan = PushPlan()
+        plan.solo = true
+        plan.observe(3 << 10,kinds:[0,0],at:now)
+        precondition(choice([electro,bow,pump,tank]).location.contains("Split"))
+        plan.observe(1 | (1 << 16),kinds:[3,0],at:now.addingTimeInterval(1))
+        precondition(choice([barrel,electro,bow,tank],3).slot == 1)
+        plan.electroUntil[0] = Date().addingTimeInterval(4)
+        precondition(choice([bow,spell,tank],3).slot == 2)
+        let poor = PracticeReading(features:[],hand:[tank,electro,bow,barrel],elixir:2,tip:nil)
+        precondition(deck.cue(poor,lanes:1,threat:1,plan:plan) == .waiting)
+        precondition(deck.cue(poor,lanes:1,threat:3,plan:plan).slot == 4)
+        print("PASS: split, swarm, chain and elixir budget")
         print("PASS: Hog Rider cycle, mirror, approach and solo checks")
         print("PASS: early warning, air defense, split lanes and rear support")
     }
