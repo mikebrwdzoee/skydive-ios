@@ -159,6 +159,11 @@ import DeviceHubMedia
         let wanted = target.slot == slot+1 && current?.name == target.name &&
             (0.48...0.74).contains(target.y) && (0.1...0.9).contains(target.x) &&
             (spell ? coach.visibleLanes & lane != 0 : boundary)
+        let towerRoll = name == "barbarian barrel" && coach.plan.towerRoll == lane && target.y > 0.67
+        if wanted && towerRoll && coach.plan.impact.timeIntervalSinceNow > 0.38 {
+            diagnostic = "Barrel ready · waiting for landing"
+            return nil
+        }
         let action = tracker.observe(at:stamp,raised:raised,boundary:boundary,current:current?.id,
                                      amount:read.elixir,stillWanted:wanted,fresh:valid())
         switch action {
@@ -180,8 +185,8 @@ import DeviceHubMedia
             do { try await tap(Double(point.x),Double(point.y)) }
             catch { if valid() { diagnostic = "Checking hand again" } }
         case .place:
-            let defending = coach.plan.lane != 0 || coach.plan.danger != 0
-            attempted = (target.name,lane,coach.plan.context(target.name,defending,coach.threat))
+            let defending = towerRoll || coach.plan.lane != 0 || coach.plan.danger != 0
+            attempted = (target.name,lane,coach.plan.context(target.name,defending,towerRoll ? 12 : coach.threat))
             diagnostic = "Placing " + target.name
             do {
                 try await tap(target.x,target.y)

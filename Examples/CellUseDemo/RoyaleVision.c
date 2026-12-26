@@ -492,3 +492,56 @@ int royale_deck(const uint8_t *p,int w,int h,int stride,const uint8_t *bank,int 
     }
     return 8;
 }
+
+// Track a compact, moving wood-and-metal region. Only a sustained fast
+// diagonal descent aligned with a Princess Tower can authorize a response.
+int royale_flight(const uint8_t *p,int w,int h,int stride,int32_t *state,int ms) {
+    if (!valid(p,w,h,stride) || !state) return 0;
+    enum {W=96,H=144};
+    int32_t *track=state+W*H;
+    int warm[H+1][W+1]={{0}},rim[H+1][W+1]={{0}};
+    int total=0;
+    for(int y=0;y<H;y++) {
+        int row=0,edge=0;
+        for(int x=0;x<W;x++) {
+            const uint8_t *q=p+(y*h/208)*stride+4*(x*w/W);
+            int r=q[2],g=q[1],b=q[0],old=state[y*W+x];
+            state[y*W+x]=(r<<16)|(g<<8)|b;
+            if(abs(r-(old>>16))+abs(g-((old>>8)&255))+abs(b-(old&255))>74) {
+                total++;
+                if(r>90 && r>g+18 && g>b+12 && g>50 && g<195) row++;
+                if(r<145 && g<145 && b<165 && abs(r-g)<37 && abs(b-g)<43) edge++;
+            }
+            warm[y+1][x+1]=warm[y][x+1]+row;
+            rim[y+1][x+1]=rim[y][x+1]+edge;
+        }
+    }
+    if(ms<15 || ms>400 || total>3600) {track[2]=0;return 0;}
+    int best=0,bx=0,by=0;
+    for(int y=34;y<=128;y++) for(int x=10;x<=86;x++) {
+        int wood=warm[y+5][x+5]-warm[y-5][x+5]-warm[y+5][x-5]+warm[y-5][x-5];
+        int metal=rim[y+5][x+5]-rim[y-5][x+5]-rim[y+5][x-5]+rim[y-5][x-5];
+        if(wood<12 || metal<4) continue;
+        int score=wood+metal;
+        if(score>best) {best=score;bx=x;by=y;}
+    }
+    if(!best) {
+        if(total>25 || (track[4]+=ms)>300) track[2]=0;
+        return 0;
+    }
+    ms+=track[4];track[4]=0;
+    int dx=abs(bx-48)-abs(track[0]-48),dy=by-track[1];
+    int aligned=track[2] && (bx<48)==(track[0]<48) && ms<=400 &&
+        dx>=-1 && dx*1000<=ms*46+1200 && dy>0 &&
+        dy*1000>=ms*32 && dy*1000<=ms*175+2000;
+    if(!aligned) {track[2]=1;track[3]=by;}
+    else track[2]++;
+    track[0]=bx;track[1]=by;
+    if(track[2]<3 || by-track[3]<14 || track[3]>94 || by<77 || by>127) return 0;
+    int remaining=133-by;
+    int lateral=abs(bx-48);
+    if(lateral<14 || lateral>33 || abs(lateral+dx*remaining/dy-28)>9) return 0;
+    int eta=remaining*ms/dy;
+    track[5]=eta;
+    return eta>=115 && eta<=720 ? (bx<48 ? 1 : 2) : 0;
+}

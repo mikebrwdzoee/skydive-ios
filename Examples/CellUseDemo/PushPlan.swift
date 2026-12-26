@@ -30,6 +30,7 @@ struct PushPlan {
     private var rushUntil = [Date.distantPast,Date.distantPast]
     mutating func track(_ details:[Int32],at time:Date) {
         guard details.count == 4 else { return }
+        hasTracking = true
         let dt = time.timeIntervalSince(observation)
         rushing = 0
         for i in 0..<2 {
@@ -51,6 +52,22 @@ struct PushPlan {
     var badgeCounts = [0,0]
     static let witch:Int32 = 6
     static let skeletons:Int32 = 7
+    static let xbow:Int32 = 8
+    static let evoSkeletons:Int32 = 9
+    static let tesla:Int32 = 10
+    static let ranged:Int32 = 11
+    static let goblins:Int32 = 13
+    var calledKind:Int32 = 5
+    private var siegeUntil = [Date.distantPast,Date.distantPast]
+    private var hasTracking = false
+
+    // Keep unknown small contacts out of the spending queue. A badge count
+    // alone is not evidence of an Evolution, even beside a tower.
+    func ignoreContact(_ i:Int) -> Bool {
+        if types[i] == Self.skeletons || types[i] == Self.tesla { return true }
+        return hasTracking && types[i] == 0 && badgeCounts[i] <= 3 &&
+            health[i] < 0 && rushing & (1 << i) == 0
+    }
     // Retain the summoner through brief occlusion by spawned units.
     private var witchUntil = [Date.distantPast,Date.distantPast]
     var electroUntil = [Date.distantPast,Date.distantPast]
@@ -61,12 +78,17 @@ struct PushPlan {
     var towerApproach = 0
     var outside = 0
     var solo = false
-    var nextTornado = false
+    var barrelSide = 0
+    var impact = Date.distantPast
+    var barrelCooldown = Date.distantPast
+    var towerRoll:Int {
+        guard barrelCooldown <= Date(), (-0.45...0.8).contains(impact.timeIntervalSinceNow) else { return 0 }
+        return barrelSide
+    }
     var nextCard:String?
     var evolved = 0
-    var calledHog = 0
+    var calledLane = 0
     var callUntil = Date.distantPast
-    var cycledUntil = Date.distantPast
     var types: [Int32] = [0,0]
     private var seenUntil = [Date.distantPast,Date.distantPast]
     private var knownUntil = [Date.distantPast,Date.distantPast]
@@ -103,9 +125,20 @@ struct PushPlan {
                 knownUntil[i] = witchUntil[i]
             } else if kinds[i] != 0 {
                 types[i] = kinds[i]
-                knownUntil[i] = time.addingTimeInterval(kinds[i] == Self.witch ? 1.6 : 3)
+                let swarm = kinds[i] == 3 || kinds[i] == Self.goblins || kinds[i] == Self.evoSkeletons
+                knownUntil[i] = time.addingTimeInterval(swarm ? 0.35 : (kinds[i] == Self.witch ? 1.6 : 3))
             } else if time >= knownUntil[i] { types[i] = 0 }
-            if bit == calledHog && time < callUntil && types[i] != 1 { types[i] = 5 }
+            if kinds[i] == Self.xbow && incoming & bit != 0 {
+                siegeUntil[i] = time.addingTimeInterval(1.6)
+            }
+            if time < siegeUntil[i] && (kinds[i] == 0 || kinds[i] == Self.tesla || kinds[i] == Self.skeletons) {
+                types[i] = Self.xbow
+                knownUntil[i] = siegeUntil[i]
+            }
+            if bit == calledLane && time < callUntil && types[i] != 1 {
+                types[i] = calledKind
+                if calledKind == Self.xbow { danger |= bit }
+            }
         }
         if danger != 0 || far != 0 { clearSince = nil }
         else if clearSince == nil { clearSince = time }
@@ -122,7 +155,10 @@ struct PushPlan {
         if lane != 0 { return lane }
         if mask == 3 {
             let now = Date()
+            if ignoreContact(0) != ignoreContact(1) { return ignoreContact(0) ? 2 : 1 }
             if (covered[0] > now) != (covered[1] > now) { return covered[0] > now ? 2 : 1 }
+            if types[0] == Self.xbow && types[1] != Self.xbow { return 1 }
+            if types[1] == Self.xbow && types[0] != Self.xbow { return 2 }
             for i in 0..<2 where types[i] == Self.witch {
                 let other = 1-i
                 if types[other] == Self.skeletons && badgeCounts[other] <= 3 { return i+1 }
@@ -171,12 +207,14 @@ struct PushPlan {
         } else if context.hasPrefix("support-") {
             supportCount += 1
         }
-        if context == "defense-5" && card == "barbarian barrel" {
-            cycledUntil = now.addingTimeInterval(3)
+        if card == "barbarian barrel" {
+            barrelCooldown = now.addingTimeInterval(3)
+            barrelSide = 0
         }
         if context.hasPrefix("defense-") {
             if card == "archers" && danger == 3 && close == 0 && solo && !hasFront { covered[2-lane] = now.addingTimeInterval(2.4) }
-            covered[lane-1] = now.addingTimeInterval(deep & lane != 0 ? 1.25 : 2.4)
+            let delay = context == "defense-8" ? 5.0 : (deep & lane != 0 ? 1.25 : 2.4)
+            covered[lane-1] = now.addingTimeInterval(delay)
             defenseUntil = now.addingTimeInterval(8)
             if !supporting { lastLane = lane }
         } else {

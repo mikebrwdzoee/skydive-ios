@@ -38,3 +38,7 @@ int royale_menu(const uint8_t *p,int w,int h,int stride);
 // Bank contains two 144-byte samples per card.
 // Two rows of four known portraits. Returns zero unless every slot is unique.
 int royale_deck(const uint8_t *p,int w,int h,int stride,const uint8_t *bank,int count,int32_t *slots);
+
+// Previous downsampled RGB frame, followed by the last tracked position.
+#define ROYALE_FLIGHT_WORDS 13830
+int royale_flight(const uint8_t *p,int w,int h,int stride,int32_t *state,int ms);

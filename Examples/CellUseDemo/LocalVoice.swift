@@ -27,7 +27,7 @@ private final class LocalMic: @unchecked Sendable {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
-        request.contextualStrings = ["scan deck", "start battle", "stop playing", "phone stop", "defend left", "defend right", "hog left", "hog right"]
+        request.contextualStrings = ["scan deck", "start battle", "stop playing", "phone stop", "defend left", "defend right", "hog left", "hog right", "X-Bow left", "X-Bow right", "Evo skeletons left", "Evo skeletons right"]
         select(request)
         return recognizer.recognitionTask(with: request) { result, error in
             let value = result?.bestTranscription.formattedString ?? ""
@@ -260,8 +260,11 @@ private actor ScreenReader {
                         scanUntil = .distantPast
                         arenaStatus = "Stopped"
                         reply = "Taps off."
-                    case "hog left","hog right","hog rider left","hog rider right":
-                        coach.plan.calledHog = words.hasSuffix("left") ? 1 : 2
+                    case "x bow left","x bow right","xbow left","xbow right","expo left","expo right",
+                         "evo skeletons left","evo skeletons right","hog left","hog right","hog rider left","hog rider right":
+                        coach.plan.calledKind = words.hasPrefix("hog") ? 5 :
+                            (words.hasPrefix("evo") ? PushPlan.evoSkeletons : PushPlan.xbow)
+                        coach.plan.calledLane = words.hasSuffix("left") ? 1 : 2
                         coach.plan.callUntil = Date().addingTimeInterval(6)
                         arenaStatus = "Watching for " + words
                         continue

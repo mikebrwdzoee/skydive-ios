@@ -6,6 +6,13 @@ import ActivityKit
 extension PracticeDeck {
     func cue(_ reading:PracticeReading, lanes:Int, threat:Int32 = 0, anticipated:Int32 = 0, plan:PushPlan = PushPlan()) -> ArenaCue {
         guard reading.elixir >= 0 else { return .waiting }
+        let roll = plan.towerRoll
+        if roll != 0, let slot = reading.hand.firstIndex(where: { $0?.name.lowercased() == "barbarian barrel" }),
+           let card = reading.hand[slot] {
+            guard reading.elixir >= card.cost else { return .waiting }
+            return ArenaCue(slot:slot+1,name:card.name,x:(roll == 1 ? 149.0 : 560.0)/709,
+                            y:1085.0/1536,location:roll == 1 ? "Left tower roll" : "Right tower roll")
+        }
         let lanes = (lanes & 3) | plan.danger
         let defense = lanes != 0 || plan.lane != 0
         // Reserve elixir while a distant unit is still on the opponent's side.
@@ -21,26 +28,19 @@ extension PracticeDeck {
         let approaching = plan.towerApproach & side != 0
         if defense && plan.covered[side-1] > Date() && !(canPull && approaching) { return .waiting }
         if canPull && !approaching && plan.deep & side == 0 { return .waiting }
-        let cycle = hog && !canPull && plan.nextTornado && reading.elixir >= 5 &&
-            !approaching && plan.deep & side == 0 && plan.cycledUntil <= Date()
         let behind = plan.hasFront && side == plan.frontLane
         let earlyTank = behind && plan.supporting && plan.frontAge < 5.5
         if follow && (earlyTank || plan.frontAge < 1.6) { return .waiting }
         let crowd = plan.groups & side != 0
         let summoner = defense && threat == PushPlan.witch
-        let small = defense && plan.badgeCounts[side-1] <= 3 &&
-            (threat == PushPlan.skeletons || (threat == 0 && crowd && plan.rushing & side == 0))
+        if defense && (threat == PushPlan.skeletons || threat == PushPlan.tesla ||
+            (plan.lane == 0 && threat == 0 && plan.ignoreContact(side-1))) { return .waiting }
+        let siege = defense && threat == PushPlan.xbow
+        let evolvedBones = defense && threat == PushPlan.evoSkeletons
         let weak = defense && side > 0 && !crowd && (1...24).contains(plan.health[side-1])
         let charging = defense && plan.rushing & side != 0
         let nearby = plan.close & side != 0
         let urgent = plan.deep & side != 0
-        // A Witch can still be outside the defense zone when her opposite
-        // lane is already occupied. Save the Dragon until she reaches it.
-        let other = 3 - side
-        let saveDragon = small && !urgent && !approaching && plan.lane == 0 &&
-            plan.far & other != 0 && plan.types[other-1] == PushPlan.witch &&
-            plan.covered[other-1] <= Date() && plan.electroUntil[other-1] <= Date()
-        let dragonCost = saveDragon ? (cards.compactMap { $0 }.first { $0.name.lowercased() == "electro dragon" }?.cost ?? 0) : 0
         let oppositeNeedsCover = lanes == 3 && plan.covered[2-side] <= Date()
         let chain = defense && crowd && nearby && plan.electroUntil[side-1] > Date()
         let canSplit = oppositeNeedsCover && plan.solo && plan.close == 0 && !plan.hasFront
@@ -58,19 +58,36 @@ extension PracticeDeck {
         for (i,entry) in cards.enumerated() {
             guard let candidate = entry else { continue }
             let n = candidate.name.lowercased()
-            if candidate.cost + dragonCost > reading.elixir { continue }
-            if small && (candidate.cost > 3 || n == "tornado") { continue }
+            if candidate.cost > reading.elixir { continue }
+            if siege {
+                // Ground units can take the initial lock. Prefer the fast
+                // attacker with a Tesla in front, then ground Empress or tank.
+                let score:Int32
+                switch n {
+                case "lumberjack": score = 110
+                case "spirit empress" where candidate.cost == 3: score = 105
+                case "knight", "mini p.e.k.k.a", "valkyrie": score = 100
+                case "golem", "giant": score = 95
+                case "archers": score = 80
+                default: continue
+                }
+                if score > best { best = score; index = i }
+                continue
+            }
+            if defense && threat == 0 && (n == "electro dragon" || n == "barbarian barrel" || n == "tornado") { continue }
+            if defense && threat == PushPlan.ranged && (n == "barbarian barrel" || n == "tornado") { continue }
             if n == "tornado" || n == "barbarian barrel" {
-                guard defense && (nearby || cycle) else { continue }
+                guard defense && nearby else { continue }
                 if canPull && approaching && n == "tornado" { index = i; break }
-                if cycle && n == "barbarian barrel" { index = i; break }
+                if n == "barbarian barrel" {
+                    guard plan.barrelCooldown <= Date(), evolvedBones ||
+                        ((threat == 3 || threat == PushPlan.goblins) && crowd && plan.impact == .distantPast) else { continue }
+                }
                 let tornado = n == "tornado"
-                if !tornado && threat == 1 { continue }
-                if !tornado && threat == 0 && !crowd && !urgent { continue }
                 if tornado && !urgent && !crowd && threat != 1 { continue }
                 let score: Int32
                 if tornado { score = chain && !oppositeNeedsCover ? 121 : (urgent && crowd ? 92 : 52) }
-                else { score = (threat == 3 || small) ? 118 : 42 }
+                else { score = evolvedBones ? 165 : 118 }
                 if score > best { best = score; index = i }
                 continue
             }
@@ -93,6 +110,7 @@ extension PracticeDeck {
                 else if n.contains("archer") { value = 95 }
                 else { value = 78 }
                 var tactical = value
+                if threat == PushPlan.ranged && nearby && n == "lumberjack" { tactical = 150 }
                 if plan.evolved & (1 << i) != 0 && (kind == 2 || kind == 3) && !weak { tactical += 12 }
                 if weak && n.contains("archer") { tactical = 129 }
                 if !weak && (charging || threat == 2) && kind == 3 { tactical = 126 }
@@ -165,7 +183,9 @@ extension PracticeDeck {
         let rearX:Double = clearOfPump ? (right ? 466 : 243) : (right ? 539 : 170)
         let point: (Double,Double,String)
 
-        if summoner && name == "electro dragon" {
+        if siege {
+            point = (right ? 551 : 158,name == "archers" ? 859 : 774,lane + " ground response to X-Bow")
+        } else if summoner && name == "electro dragon" {
             point = (right ? 487 : 222,nearby ? 850 : 986,lane + " stun Witch and spawns")
         } else if name == "spirit empress" && card.cost == 3 && defense {
             point = (right ? 518 : 191,849,lane + " ground intercept")
@@ -270,4 +290,3 @@ extension PracticeDeck {
 }
 
 #endif
-

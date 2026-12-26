@@ -124,9 +124,8 @@ import CoreVideo
         for side in 1...2 {
             plan = PushPlan()
             plan.solo = true
-            plan.nextTornado = true
             plan.observe(side << 10,kinds:[5,5],at:now)
-            precondition(choice([melee,barrel],5).slot == 2)
+            precondition(choice([melee,barrel],5).slot != 2)
             precondition(choice([melee,spell],5) == .waiting)
             plan.observe(side | (side << 18),kinds:[5,5],at:now)
             let pull = choice([bow,spell],5)
@@ -229,9 +228,9 @@ import CoreVideo
                 return deck.cue(read,lanes:plan.danger,threat:plan.types[side-1],plan:plan)
             }
             precondition(defend(6) == .waiting)
-            precondition(defend(7).name == "Barbarian Barrel")
+            precondition(defend(7) == .waiting)
             plan.observe(skirmish | (opposite << 18),kinds:kinds,at:now)
-            precondition(defend(6).name == "Barbarian Barrel")
+            precondition(defend(6) == .waiting)
             plan.observe(opposite | (witchLane << 10),kinds:kinds,at:now.addingTimeInterval(0.3))
             let interceptWitch = defend(5)
             precondition(interceptWitch.slot == 1 && (interceptWitch.x < 0.5) == (witchLane == 1))
@@ -250,9 +249,43 @@ import CoreVideo
             plan = PushPlan()
             plan.badgeCounts = [3,3]
             plan.observe(opposite | (opposite << 16),kinds:[7,7],at:now)
-            precondition(choice([electro,barrel,bow],7).slot == 2)
+            precondition(choice([electro,barrel,bow],7) == .waiting)
             precondition(choice([electro,tank,pump],7) == .waiting)
-            precondition(choice([electro,bow],0).slot == 2)
+            precondition(choice([electro,bow],0) == .waiting)
+            for count in 1...3 {
+                plan = PushPlan()
+                plan.badgeCounts = [count,count]
+                plan.track([520,520,-1,-1],at:now)
+                plan.observe(opposite | (opposite << 12),kinds:[0,0],at:now)
+                precondition(choice([barrel,bow,electro,spell]) == .waiting)
+                plan.observe(opposite,kinds:[7,7],at:now)
+                precondition(choice([barrel,bow,melee,spell],7) == .waiting)
+                plan.observe(opposite,kinds:[9,9],at:now)
+                precondition(choice([barrel,bow,melee,spell],9).slot == 1)
+            }
+            plan = PushPlan()
+            plan.observe(opposite | (opposite << 16),kinds:[8,8],at:now)
+            let siegeHand:[PracticeCard?] = [barrel,melee,tank,spell]
+            for elixir in 0...10 {
+                let view = PracticeReading(features:[],hand:siegeHand,elixir:elixir,tip:nil)
+                let answer = deck.cue(view,lanes:opposite,threat:PushPlan.xbow,plan:plan)
+                if elixir < 4 { precondition(answer == .waiting) }
+                else { precondition(answer.slot == 2 && (answer.x < 0.5) == (opposite == 1)) }
+            }
+            precondition(choice([electro,rider,barrel,spell],8) == .waiting)
+            precondition(choice([electro,tank,barrel,spell],8).slot == 2)
+            plan.observe(opposite,kinds:[10,10],at:now.addingTimeInterval(0.3))
+            precondition(plan.types[opposite-1] == PushPlan.xbow)
+            plan = PushPlan()
+            plan.barrelSide = opposite
+            plan.impact = Date().addingTimeInterval(0.25)
+            let roll = choice([tank,spell,barrel,electro])
+            precondition(roll.slot == 3 && (roll.x < 0.5) == (opposite == 1) && roll.y > 0.68)
+            plan.played(roll.name,lane:opposite,context:"defense-12")
+            precondition(plan.towerRoll == 0)
+            plan = PushPlan()
+            plan.observe(opposite,kinds:[11,11],at:now)
+            precondition(choice([pump,melee,tank,spell],11).slot == 2)
         }
         let ground = PracticeCard(name:"Spirit Empress",cost:3,role:1,feature:[])
         plan = PushPlan()
@@ -261,7 +294,7 @@ import CoreVideo
         let cover = deck.cue(actual,lanes:2,threat:PushPlan.witch,plan:plan)
         precondition(cover.name == "Archers" && cover.x > 0.5)
         precondition(choice([ground],1) == .waiting)
-        print("PASS: mirrored Witch priority, cheap Skeleton defense, ground form and 3-elixir right defense")
+        print("PASS: mirrored Witch priority, ordinary Skeleton hold, Evo response, siege, tower roll, ground form and 3-elixir right defense")
         var charge = PushPlan()
         charge.observe(2,kinds:[0,1],at:now)
         for amount in 3...5 {
@@ -320,7 +353,7 @@ import CoreVideo
         precondition(checked == 140)
         print("PASS: 70 quiet four-card hands at both nine and ten elixir")
         print("PASS: split, swarm, chain and elixir budget")
-        print("PASS: Hog Rider cycle, mirror, approach and solo checks")
+        print("PASS: Hog Rider reserve, mirror, approach and solo checks")
         print("PASS: early warning, air defense, split lanes and rear support")
     }
 

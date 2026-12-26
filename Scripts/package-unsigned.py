@@ -50,6 +50,9 @@ for name in names[2:]:
             for key in ("alternate","ground","dimmed"):
                 require(key not in card or feature(card[key]), key)
             require(all(feature(v) for v in card.get("dimmedForms", [])), "dimmed forms")
+    if not own:
+        require({"X-Bow", "Tesla", "Ranged attacker", "Goblins"} <= {c["name"] for c in cards},
+                "missing defense references")
     if own:
         require(len({uuid.UUID(c["id"]) for c in cards}) == 8, "duplicate IDs")
 for name, data in resources.items():

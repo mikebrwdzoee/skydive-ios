@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 #include "RoyaleVision.h"
@@ -66,7 +67,32 @@ static void test_deck(void) {
  assert(!royale_deck(&img[0][0][0],W,H,W*4,bank,8,slots));
  puts("PASS: eight deck slots, ambiguous card and blank screen");
 }
+static void flight(void) {
+ static int32_t state[ROYALE_FLIGHT_WORDS];
+ for(int direction=-1;direction<=1;direction+=2) {
+  memset(state,0,sizeof state);
+  memset(img,0,sizeof img);
+  int hit=0;
+  for(int t=0;t<10;t++) {
+   memset(img,0,sizeof img);
+   int x=48+direction*(10+2*t),y=48+9*t;
+   for(int j=-5;j<=5;j++) for(int i=-5;i<=5;i++){
+    if(i*i+j*j>25) continue;
+    uint8_t *q=img[(y+j)*H/208][(x+i)*W/96];
+    q[0]=55;q[1]=abs(i)==3?65:110;q[2]=abs(i)==3?68:183;
+   }
+   int side=royale_flight(&img[0][0][0],W,H,W*4,state,120);
+   if(direction==0 || t<3) assert(side==0);
+   if(side){assert(side==(direction<0?1:2));hit++;}
+  }
+  assert(direction==0 || hit>0);
+  assert(!royale_flight(&img[0][0][0],W,H,W*4,state,500));
+ }
+ memset(img,0,sizeof img);
+ puts("PASS: simulated left/right throws, central miss and stale frames");
+}
 int main(){
+ flight();
  test_deck();
  level(160,708);level(160,745);level(550,647);level(550,684);
  int32_t counts[2], tracked[4];

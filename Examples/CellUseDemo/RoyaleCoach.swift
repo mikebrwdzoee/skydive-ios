@@ -125,7 +125,13 @@ struct RoyaleCoach {
     private static func classify(_ name:String) -> Int32 {
         let n = name.lowercased()
         if n == "witch" { return PushPlan.witch }
-        if n == "skeletons" { return PushPlan.skeletons }
+        let key = n.filter { $0.isLetter }
+        if ["xbow","expo","crossbow"].contains(key) { return PushPlan.xbow }
+        if key == "goblins" || key == "goblinbarrel" { return PushPlan.goblins }
+        if key == "tesla" { return PushPlan.tesla }
+        if key == "rangedattacker" || key == "archerqueen" { return PushPlan.ranged }
+        if ["skeleton","skeletons","normalskeletons"].contains(key) { return PushPlan.skeletons }
+        if key.contains("evo") && key.contains("skeleton") && !key.contains("barrel") && !key.contains("dragon") && !key.contains("army") { return PushPlan.evoSkeletons }
         if ["hog","hog rider","hogrider"].contains(n) { return 5 }
         if ["skeleton barrel","balloon","dragon","minion","hound","bats","phoenix","flying","mega minion","lavahound","skeleton dragons"].contains(where:{n.contains($0)}) { return 1 }
         if ["ranged support","ranged group","princess","little prince","dart goblin","goblinstein","spirit empress","witch"].contains(n) { return 4 }
@@ -142,6 +148,24 @@ struct RoyaleCoach {
     var seen = [String:Date]()
     var lastTime = Date.distantPast
     var lastTip = ""
+    private var motion = [Int32](repeating:0,count:Int(ROYALE_FLIGHT_WORDS))
+    private var motionStamp = Date.distantPast
+
+    private mutating func watchThrow(_ screen:PreparedScreen) {
+        let pixel = screen.buffer
+        guard CVPixelBufferGetPixelFormatType(pixel) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(pixel,.readOnly) == kCVReturnSuccess else { return }
+        defer { CVPixelBufferUnlockBaseAddress(pixel,.readOnly) }
+        guard let p = CVPixelBufferGetBaseAddress(pixel)?.assumingMemoryBound(to:UInt8.self) else { return }
+        let dt = lastFrame.timeIntervalSince(motionStamp)
+        motionStamp = lastFrame
+        let side = royale_flight(p,Int32(CVPixelBufferGetWidth(pixel)),Int32(CVPixelBufferGetHeight(pixel)),
+                                 Int32(CVPixelBufferGetBytesPerRow(pixel)),&motion,Int32(min(1000,max(0,dt*1000))))
+        if side != 0 && lastFrame >= plan.barrelCooldown && plan.towerRoll == 0 {
+            plan.barrelSide = Int(side)
+            plan.impact = lastFrame.addingTimeInterval(Double(motion.last ?? 0)/1000)
+        }
+    }
     var lastFrame = Date.distantPast
     var lastLane = 0
     var renderer: SkydiveRenderer?
@@ -230,6 +254,9 @@ struct RoyaleCoach {
             plan.badgeCounts[side] = (Int(sides[side]) >> 10) & 63
             for i in samples.indices where Int(sides[side]) & (RivalSample.flag(i)) != 0 {
                 let kind = Self.classify(samples[i].name)
+                if kind == PushPlan.xbow { kinds[side] = kind; break }
+                if kind == PushPlan.tesla && kinds[side] != 0 { continue }
+                if kinds[side] == PushPlan.tesla && kind != 0 { kinds[side] = kind }
                 if kind == 1 || (kinds[side] != 1 && (kind == 5 ||
                     (kind == PushPlan.witch && kinds[side] != 5) ||
                     kinds[side] == 0 || kinds[side] == PushPlan.skeletons)) { kinds[side] = kind }
@@ -237,10 +264,27 @@ struct RoyaleCoach {
         }
         plan.solo = layout == 0 || layout == 1
         plan.nextCard = RivalSample.preview(screen,deck:deck,hand:reading.hand)
-        plan.nextTornado = plan.solo && plan.nextCard?.lowercased() == "tornado"
+        if plan.solo && reading.hand.contains(where: { $0?.name.lowercased() == "barbarian barrel" }) {
+            watchThrow(screen)
+        } else {
+            motionStamp = .distantPast
+            plan.barrelSide = 0
+        }
+        visibleLanes |= plan.towerRoll
         plan.evolved = reading.evolved
         plan.meter(reading.elixir,at:lastFrame)
         plan.track(details,at:lastFrame)
+        // Late recovery if the throw was obscured: require actual Goblins
+        // at tower depth, never an anonymous cluster of red labels.
+        if plan.solo && plan.towerRoll == 0 && lastFrame >= plan.barrelCooldown {
+            for i in 0..<2 where kinds[i] == PushPlan.goblins && plan.badgeCounts[i] >= 2 &&
+                details.count == 4 && (565...665).contains(details[i]) {
+                plan.impact = lastFrame
+                plan.barrelSide = i+1
+                visibleLanes |= i+1
+                break
+            }
+        }
         plan.observe(mask,kinds:kinds,at:lastFrame)
         let stable = mask & previous
         previous = mask
@@ -257,13 +301,9 @@ struct RoyaleCoach {
         if -contact.timeIntervalSinceNow > 6 { threat = 0 }
         let side = plan.defenseSide(lanes)
         if side > 0 { threat = plan.types[side-1] }
-        if side != 0 && threat == 5 && plan.solo && plan.nextTornado {
-            // Keep the cheap cycle tied to this specific sighting.
-            plan.nextTornado = deck.cards.contains { $0.name.lowercased() == "tornado" }
-        }
         let target = deck.cue(reading,lanes:lanes,threat:threat,anticipated:(-contact.timeIntervalSinceNow < 12 ? anticipated : 0),plan:plan)
         if layout == 0 || layout == 2 || selectedSlot != nil {
-            if target == previousCue { cue = target }
+            if target == previousCue || (plan.towerRoll != 0 && target.name.lowercased() == "barbarian barrel") { cue = target }
             previousCue = target
         } else { previousCue = .waiting }
         let defending = lanes != 0
