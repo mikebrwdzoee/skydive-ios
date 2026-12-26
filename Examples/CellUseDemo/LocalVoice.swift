@@ -553,7 +553,7 @@ struct LocalVoicePanel: View {
                     }
                     Section("Golem playbook") {
                         Text("Start playing · Defend left · Defend right · Stop playing")
-                        Text("Start battle uses the selected mode. Other menu commands ask for confirmation. Stop playing turns off taps but cannot withdraw a queued match.")
+                        Text("Start battle uses the selected mode. Wait through the intro. Play starts when the arena, hand and elixir are visible. Other menu commands ask for confirmation. Stop playing turns off taps but cannot withdraw a queued match.")
                         Text("Say We won or We lost after a match. Confirmed card changes tune local preferences. No recording is saved.")
                     }
                     Section("Royale Coach") {
