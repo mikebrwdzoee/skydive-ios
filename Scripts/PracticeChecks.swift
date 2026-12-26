@@ -3,7 +3,96 @@ import CoreVideo
 
 // Compiled with the production Swift sources on macOS, without any account or device.
 @main enum PracticeChecks {
+    // Percent fills in order friendly left/right, enemy left/right. Negative means occluded.
+    static func arena(_ hp: [Int], duo: Bool = false) -> PreparedScreen {
+        var buffer: CVPixelBuffer?
+        precondition(CVPixelBufferCreate(nil,709,1536,kCVPixelFormatType_32BGRA,nil,&buffer) == kCVReturnSuccess)
+        let pixel = buffer!
+        precondition(CVPixelBufferLockBaseAddress(pixel,[]) == kCVReturnSuccess)
+        defer { CVPixelBufferUnlockBaseAddress(pixel,[]) }
+        let stride = CVPixelBufferGetBytesPerRow(pixel)
+        let bytes = CVPixelBufferGetBaseAddress(pixel)!.assumingMemoryBound(to:UInt8.self)
+        memset(bytes,0,stride*1536)
+        let x = duo ? [125,514,125,514] : [116,527,116,527]
+        let y = duo ? [972,972,360,335] : [965,965,315,315]
+        let width = duo ? 89 : 90
+        for i in 0..<4 where hp[i] >= 0 {
+            let full: (UInt8,UInt8,UInt8) = i < 2 ? (40,190,250) : (240,44,96)
+            let empty: (UInt8,UInt8,UInt8) = i < 2 ? (60,80,110) : (85,40,69)
+            for row in (y[i]-3)...(y[i]+3) {
+                for dx in -18..<width {
+                    let (r,g,b): (UInt8,UInt8,UInt8) = dx < 0 ? (240,190,30) : (dx < hp[i]*width/100 ? full : empty)
+                    let p = row*stride + (x[i]+dx)*4
+                    bytes[p] = b
+                    bytes[p+1] = g
+                    bytes[p+2] = r
+                    bytes[p+3] = 255
+                }
+            }
+        }
+        return PreparedScreen(buffer:pixel,duplicate:false)
+    }
+
+    static func checkTowers() {
+        var state = TowerState()
+        let t = Date(timeIntervalSince1970:100)
+        let visible = arena([20,90,80,40])
+        let hidden = arena([-1,90,80,40])
+        let covered = arena([-1,-1,-1,-1])
+        func observe(_ frame:PreparedScreen, _ tick:Int, code:Int32 = 0) {
+            state.update(frame,code:code,time:t.addingTimeInterval(Double(tick)*0.25))
+        }
+        observe(visible,0)
+        precondition(!state.canPump)
+        observe(visible,1)
+        precondition(state.canPump && state.safeSide == 2 && state.pressure == 2)
+        precondition(state.priority(3) == 1 && state.priority(2) == 2)
+        // A blackout, a brief obstruction and a capture stall must not imply loss.
+        for tick in 2...14 { observe(covered,tick) }
+        for tick in 15...18 { observe(hidden,tick) }
+        observe(hidden,30)
+        precondition(!state.behind && state.note.isEmpty)
+        for tick in 31...36 { observe(hidden,tick) }
+        precondition(state.behind && state.note.contains("Our left") && state.priority(3) == 2)
+        observe(visible,37)
+        precondition(state.behind)
+        observe(visible,38)
+        precondition(!state.behind && state.note.isEmpty)
+        let equalized = arena([-1,90,80,-1])
+        for tick in 39...51 { observe(equalized,tick) }
+        precondition(!state.behind && state.pressure == 1 && state.note.contains("Enemy right"))
+        state = TowerState()
+        let duo = arena([90,20,10,90],duo:true)
+        observe(duo,52,code:2)
+        observe(duo,53,code:2)
+        precondition(!state.canPump && state.priority(3) == 2 && state.pressure == 1)
+        print("PASS: tower confidence, occlusions, capture stalls, lane choices, recovery and 2v2")
+    }
+
     static func main() throws {
+        var cycle = MatchLifecycle()
+        let intro = Date()
+        cycle.start(at:intro)
+        func introEvent(_ t:Double,_ code:Int32,_ ready:Bool) -> MatchLifecycle.Event {
+            let time = intro.addingTimeInterval(t)
+            return cycle.tick(now:time,stamp:time,code:code,ready:ready)
+        }
+        for t in 0..<20 { precondition(introEvent(Double(t),-1,false) == .wait) }
+        precondition(introEvent(20.1,0,false) == .wait)
+        precondition(introEvent(21,0,true) == .wait)
+        precondition(introEvent(21,0,true) == .wait)
+        precondition(introEvent(21.05,0,true) == .begin)
+        precondition(introEvent(21.1,0,true) == .play)
+        precondition(introEvent(22,-1,false) == .wait)
+        precondition(introEvent(22.5,0,true) == .play)
+        precondition(introEvent(190,0,true) == .play)
+        precondition(introEvent(191,-1,false) == .wait)
+        precondition(introEvent(194,-1,false) == .checkResult)
+        precondition(introEvent(220,-1,false) == .stop)
+        cycle.start(at:intro)
+        precondition(introEvent(121,-1,false) == .stop)
+        print("PASS: opening animation, duplicate frames, live recovery and results")
+        checkTowers()
         for name in ["tap","type","launch","home","scroll","key","swipe","drag","unknown"] {
             precondition(!PracticeDeck.permits("computer." + name))
         }

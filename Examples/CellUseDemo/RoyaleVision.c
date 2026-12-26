@@ -223,3 +223,29 @@ int royale_priority(int cost,int role,int kind,int e,int reserve,int focus,int d
     if (anticipated && (kind>=4 || (anticipated==1 && kind==2) || (anticipated==2 && kind==3))) value-=24;
     return value;
 }
+
+int royale_health(const uint8_t *p,int w,int h,int s,int index,int duo) {
+    if (!valid(p,w,h,s) || index<0 || index>3) return -1;
+    int blue=index<2, right=index%2;
+    int x0=duo?(right?514:125):(right?527:116);
+    int y0=blue?(duo?972:965):(duo?(right?335:360):315);
+    int length=duo?89:90;
+    int best=-1, amount=-1;
+    for(int y=y0-13;y<=y0+13;y++){
+        int visible=0,level=0,gold=0;
+        for(int x=-21;x<length;x++){
+            const uint8_t *q=p+(y*h/1536)*s+4*((x0+x)*w/709);
+            int r=q[2],g=q[1],b=q[0];
+            if(x<0){ gold+= r>155 && g>108 && b+46<g; continue; }
+            int fill=blue?(b>170 && b>r+57 && g>r+39):(r>175 && r>g+85 && b>g+17);
+            int blank=blue?(b>70 && b<150 && b>r+22 && g<110):(r>50 && r<146 && r>g+22 && g<81 && b<116);
+            visible+=fill||blank;
+            if(fill)level++;
+        }
+        if(gold>=5 && visible>=length*7/10 && visible+level>best) {
+            amount=100*level/length;
+            best=visible+level;
+        }
+    }
+    return amount;
+}

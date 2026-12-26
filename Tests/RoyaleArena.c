@@ -9,7 +9,34 @@ static void bar(int x,int y,int span,int depth){
  for(int j=y;j<y+depth;j++)for(int i=x-span/2;i<x+span/2;i++)img[j][i][2]=255;
 }
 static int check(const uint8_t *bank,int n){return royale_arena(&img[0][0][0],W,H,W*4,bank,n);}
+static void check_health(void){
+ const uint8_t *p=&img[0][0][0];
+ const uint8_t gold[]={30,190,240},blue[]={250,190,40},red[]={96,44,240};
+ const uint8_t blue_empty[]={110,80,60},red_empty[]={69,40,85};
+ assert(royale_health(NULL,W,H,W*4,0,0)==-1);
+ assert(royale_health(p,W,H,W*4,4,0)==-1);
+ for(int duo=0;duo<=1;duo++)for(int i=0;i<4;i++){
+  int x0=duo?(i%2?514:125):(i%2?527:116);
+  int y0=i<2?(duo?972:965):(duo?(i==2?360:335):315);
+  int width=duo?89:90;
+  for(int percent=0;percent<=100;percent+=20){
+   memset(img,0,sizeof img);
+   int amount=percent*width/100;
+   for(int y=y0+3;y<=y0+7;y++)for(int dx=0;dx<width;dx++){
+    const uint8_t *color=dx<amount?(i<2?blue:red):(i<2?blue_empty:red_empty);
+    memcpy(img[y*H/1536][(x0+dx)*W/709],color,3);
+   }
+   assert(royale_health(p,W,H,W*4,i,duo)==-1); // A plain stripe lacks the level badge.
+   for(int y=y0+3;y<=y0+7;y++)for(int dx=-18;dx<0;dx++)
+    memcpy(img[y*H/1536][(x0+dx)*W/709],gold,3);
+   assert(royale_health(p,W,H,W*4,i,duo)==amount*100/width);
+  }
+ }
+ memset(img,0,sizeof img);
+ puts("PASS: 48 tower readings, missing badges and invalid inputs");
+}
 int main(){
+ check_health();
  assert(check(NULL,0)==0);
  bar(140,780,44,7);assert(check(NULL,0)==1);
  bar(540,890,46,8);assert(check(NULL,0)==3);

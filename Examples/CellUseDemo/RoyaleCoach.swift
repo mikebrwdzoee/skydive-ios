@@ -99,6 +99,9 @@ struct RoyaleCoach {
     var lastFrame = Date.distantPast
     var lastLane = 0
     var renderer: SkydiveRenderer?
+    var cachedScreen: PreparedScreen?
+    var cachedRead: PracticeReading?
+    var layout: Int32 = -1
     var renderHeight = 0
     var pendingAmount: Int?
     static func lanes(_ mask:Int) -> String {
@@ -144,8 +147,15 @@ struct RoyaleCoach {
             renderer = SkydiveRenderer(width:720,height:height)
             renderHeight = height
         }
-        guard let screen = await renderer?.prepare(image,time:lastFrame,compareWith:nil),
-              let reading = deck.read(screen), reading.elixir >= 0 else {
+        cachedScreen = await renderer?.prepare(image,time:lastFrame,compareWith:nil)
+        cachedRead = nil
+        layout = -1
+        if let screen = cachedScreen {
+            layout = PracticeTaps.surface(screen)
+            plan.towers.update(screen,code:layout,time:lastFrame)
+            cachedRead = deck.read(screen)
+        }
+        guard let screen = cachedScreen, let reading = cachedRead, reading.elixir >= 0 else {
             previousCue = .waiting
             previous = 0
             pendingAmount = nil
@@ -175,7 +185,7 @@ struct RoyaleCoach {
             tip += cue.name + ". " + cue.location + "."
         } else if defending { tip += "Check defense." }
         else if amount >= 9 { tip = "Near full. Check your hand." }
-        summary = "\(amount) elixir. " + tip
+        summary = "\(amount) elixir. " + tip + plan.towers.note
         defer { pendingAmount = amount }
         let urgent = defending && lastLane != lanes
         if !defending { lastLane = 0 }

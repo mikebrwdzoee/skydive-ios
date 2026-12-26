@@ -15,6 +15,7 @@ import DeviceHubMedia
     }()
     private(set) var diagnostic = "Waiting for a battle"
     private var profile = -1
+    private(set) var placementMS = 0
     private var verifyBy = Date.distantPast
     private var next = Date.distantPast
     private(set) var armed = false
@@ -54,6 +55,7 @@ import DeviceHubMedia
     func arm() {
         pendingPlay = nil
         confirmed = nil
+        placementMS = 0
         processed = Date()
         waitingSince = nil
         disarm()
@@ -62,7 +64,7 @@ import DeviceHubMedia
         diagnostic = "Checking layout"
         spent = nil
         invalid = 0
-        next = Date().addingTimeInterval(1)
+        next = Date()
     }
     static func surface(_ screen:PreparedScreen) -> Int32 {
         let p = screen.buffer
@@ -113,13 +115,18 @@ import DeviceHubMedia
         guard frame.metadata.receivedAt > processed else { return nil }
         processed = frame.metadata.receivedAt
         waitingSince = nil
-        guard let screen = await renderer.prepare(frame.image,time:frame.metadata.receivedAt,compareWith:nil) else { return pause("Frame processing failed") }
-        let code = Self.surface(screen)
+        let same = processed == coach.lastFrame
+        let prepared: PreparedScreen?
+        if same { prepared = coach.cachedScreen }
+        else { prepared = await renderer.prepare(frame.image,time:processed,compareWith:nil) }
+        guard valid(frame.metadata.receivedAt) else { return nil }
+        guard let screen = prepared else { return pause("Frame processing failed") }
+        let code = same ? coach.layout : Self.surface(screen)
         diagnostic = Self.label(code)
         guard code >= 0 && code < 4 else { return pause(diagnostic) }
         if code % 2 == 1 { previous = .waiting; return nil }
         if profile != Int(code) { previous = .waiting; profile = Int(code) }
-        guard let read = deck.read(screen), read.elixir >= 0 else {
+        guard let read = (same ? coach.cachedRead : deck.read(screen)), read.elixir >= 0 else {
             previous = .waiting
             diagnostic = "Waiting for elixir"
             return nil
@@ -134,11 +141,17 @@ import DeviceHubMedia
             if let play = pendingPlay, read.hand[play.3] != nil || read.elixir <= play.4 {
                 confirmed = (play.0,play.1,play.2)
             }
-            if confirmed == nil && Date() < verifyBy { return nil }
+            if confirmed == nil {
+                if Date() < verifyBy { return nil }
+                disarm()
+                return "Play unverified. Taps off."
+            }
             pendingPlay = nil
             self.spent = nil
+            // Let the coach apply this play before planning the next one.
+            return nil
         }
-        let stable = previous == cue
+        let stable = same || previous == cue
         previous = cue
         guard stable, cue.slot > 0, Date() >= next, let card = read.hand[cue.slot-1],
               card.name == cue.name, read.elixir >= card.cost,
@@ -153,31 +166,42 @@ import DeviceHubMedia
             })
         }
         do {
-            try await tap(Double(point.x),Double(point.y),frame.metadata.receivedAt)
+            // The boundary alone cannot tell which card is selected. Match the
+            // raised portrait in the intended slot, not a resting neighbor.
+            var lifted = deck
+            lifted.points[cue.slot-1].y -= 20.0/1536.0
             let sent = Date()
-            for _ in 0..<14 {
-                try await Task.sleep(for:.milliseconds(95))
+            try await tap(Double(point.x),Double(point.y),frame.metadata.receivedAt)
+            // A frame can arrive before the input transport acknowledges the tap.
+            var inspected = sent
+            while Date().timeIntervalSince(sent) < 1.35 {
+                guard armed, token == sessionToken, !Task.isCancelled else { return nil }
                 guard let after = model.latestFrame,
                       after.image.width == w, after.image.height == h else { break }
-                guard valid(after.metadata.receivedAt), after.metadata.receivedAt > sent.addingTimeInterval(0.08) else { continue }
+                guard valid(after.metadata.receivedAt), after.metadata.receivedAt > inspected else {
+                    try await Task.sleep(for:.milliseconds(12))
+                    continue
+                }
+                inspected = after.metadata.receivedAt
                 guard let check = await renderer.prepare(after.image,time:after.metadata.receivedAt,compareWith:nil) else { break }
                 let phase = Self.surface(check)
-                if phase == code { continue }
+                if phase == code || phase < 0 { continue }
                 guard phase == code + 1 else { break }
-                var lifted = deck
-                lifted.points[cue.slot-1].y -= 20.0/1536.0
-                guard let current = deck.read(check), current.elixir >= card.cost,
-                      current.hand[cue.slot-1]?.id == card.id || lifted.read(check)?.hand[cue.slot-1]?.id == card.id else { break }
+                guard let current = lifted.read(check), current.elixir >= card.cost,
+                      current.hand[cue.slot-1]?.id == card.id else { continue }
                 try await tap(cue.x,cue.y,after.metadata.receivedAt)
-                verifyBy = Date().addingTimeInterval(4)
+                processed = Date()
+                placementMS = Int(processed.timeIntervalSince(sent)*1000)
+                verifyBy = processed.addingTimeInterval(4)
                 previous = .waiting
                 spent = card.id
                 let defending = coach.plan.lane != 0 || (coach.previous & 3) != 0
                 pendingPlay = (card.name,cue.x < 0.5 ? 1 : 2,coach.plan.context(card.name,defending,coach.threat),cue.slot-1,read.elixir-card.cost+1)
-                next = Date().addingTimeInterval(1.1)
+                next = processed.addingTimeInterval(0.48)
                 return nil
             }
         } catch { }
+        guard armed, token == sessionToken else { return nil }
         disarm()
         return "Selection unverified. Taps off."
     }

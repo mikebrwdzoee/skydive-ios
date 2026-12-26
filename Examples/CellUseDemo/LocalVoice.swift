@@ -63,8 +63,13 @@ private actor ScreenReader {
     private(set) var snapshot = ""
     private var operation: Task<Void,Never>?
     var spokenTips = false
+    private var match = MatchLifecycle()
+    private(set) var timing = ""
+    private var fpsStart = Date()
+    private var fpsBase = 0
+    private var scanCount = 0
     var allowTaps = false {
-        didSet { if !allowTaps { taps.disarm() } }
+        didSet { if !allowTaps { taps.disarm(); match = MatchLifecycle() } }
     }
     private(set) var arenaStatus = ""
     private let taps = PracticeTaps()
@@ -92,6 +97,10 @@ private actor ScreenReader {
         guard !running else { return }
         allowTaps = false
         running = true
+        timing = ""
+        fpsBase = model.receivedFrameCount
+        fpsStart = Date()
+        scanCount = 0
         pending = nil
         status = "Checking permissions…"
         operation = Task {
@@ -154,12 +163,38 @@ private actor ScreenReader {
                 if let callout { reply = callout }
                 else if coaching {
                     switch words {
+                    case "start battle","start a battle":
+                        guard allowTaps, model.backgrounded, !PracticeTaps.anchors.isEmpty,
+                              !UserDefaults.standard.bool(forKey:"practice.enabled") else {
+                            reply = "Enable practice taps first."
+                            break
+                        }
+                        guard match.phase == .idle && !taps.armed else { continue }
+                        requestedMenu = ""
+                        menuUntil = .distantPast
+                        let inside = (coach.layout == 0 || coach.layout == 2) && -coach.lastFrame.timeIntervalSinceNow < 0.5
+                        if !inside {
+                            do {
+                                let result = try await menu("start battle",model,direct:true)
+                                guard result == "Button tapped." else { reply = result; break }
+                            } catch { reply = "Battle button unavailable."; break }
+                        }
+                        guard allowTaps && model.backgrounded else { continue }
+                        coach = RoyaleCoach()
+                        plays = []
+                        snapshot = ""
+                        match.start(at:Date())
+                        arenaStatus = "Waiting for match · no taps during loading"
+                        status = arenaStatus
+                        continue
                     case "start playing","play my deck","play my golem deck","take over","phone auto":
                         if allowTaps && model.backgrounded && !PracticeTaps.anchors.isEmpty && !UserDefaults.standard.bool(forKey:"practice.enabled") {
+                            match = MatchLifecycle()
                             taps.arm()
                             reply = "Auto on until cancelled."
                         } else { reply = "Enable practice taps in the coach first." }
                     case "stop playing","stop tapping","pause","stop","phone cancel", "phone manual", "phone auto off":
+                        match = MatchLifecycle()
                         taps.disarm()
                         menuUntil = .distantPast
                         reply = "Taps off."
@@ -168,19 +203,21 @@ private actor ScreenReader {
                         coach.plan.laneUntil = Date().addingTimeInterval(7)
                         reply = words + " for seven seconds."
                     case "we won","we lost","i won","i lost":
+                        match = MatchLifecycle()
                         taps.disarm()
                         reply = coach.plan.finish(words.hasSuffix("won"))
                         coach = RoyaleCoach()
                         plays = []
                         snapshot = ""
-                    case "start a battle","start battle","play two v two","play 2v2","play 2 versus 2","play 2v 2","play 2 v2","play two on two","play 2 v 2","play two versus two","quick match","finish battle","leave results","confirm","phone confirm","play again","open events":
+                    case "play two v two","play 2v2","play 2 versus 2","play 2v 2","play 2 v2","play two on two","play 2 v 2","play two versus two","quick match","finish battle","leave results","confirm","phone confirm","play again","open events":
+                        match = MatchLifecycle()
                         taps.disarm()
                         guard allowTaps && model.backgrounded else { reply = "Enable automatic taps first."; break }
                         do { reply = try await menu(words,model) }
                         catch { reply = "Menu unavailable." }
                     case "phone cycle": reply = coach.cycle
                     case "phone coach", "phone elixir": reply = coach.summary
-                    case "phone reset": taps.disarm(); coach = RoyaleCoach(); plays = []; snapshot = ""; reply = "New match."
+                    case "phone reset": match = MatchLifecycle(); taps.disarm(); coach = RoyaleCoach(); plays = []; snapshot = ""; reply = "New match."
                     case "phone undo":
                         let remaining = Array(coach.history.dropLast())
                         coach = RoyaleCoach()
@@ -230,20 +267,80 @@ private actor ScreenReader {
             self.finished = done
         }
         defer { generation += 1; mic.select(nil); task.cancel() }
+        let (signals,signal) = AsyncStream<Void>.makeStream(bufferingPolicy:.bufferingNewest(1))
+        if coaching { model.liveFrameSignal = signal }
+        let heartbeat = Task {
+            while !Task.isCancelled {
+                do { try await Task.sleep(for:.milliseconds(100)) } catch { return }
+                signal.yield(())
+            }
+        }
+        defer {
+            heartbeat.cancel()
+            signal.finish()
+            if coaching { model.liveFrameSignal = nil }
+        }
         var nextScan = Date()
-        while !finished && Date() < until {
-            try await Task.sleep(for:.milliseconds(taps.armed ? 40 : 100))
-            if coaching && taps.armed && model.backgrounded && heard.isEmpty {
+        for await _ in signals {
+            try Task.checkCancellation()
+            if finished || Date() >= until { break }
+            if !heard.isEmpty && -changed.timeIntervalSinceNow > 0.48 { break }
+            guard coaching && model.backgrounded && heard.isEmpty else { continue }
+            if taps.armed {
                 if let failure = taps.checkFeed(model) {
                     arenaStatus = failure
+                    match = MatchLifecycle()
                     callout = failure
                     break
                 }
-                if !taps.ready { arenaStatus = taps.diagnostic; continue }
+                if !taps.ready { continue }
             }
-            if coaching && Date() >= nextScan && model.backgrounded {
-                nextScan = Date().addingTimeInterval(taps.armed ? 0.18 : 0.4)
-                let tip = await coach.scan(model,announce:heard.isEmpty)
+            if Date() >= nextScan {
+                let fast = taps.armed || match.phase == .live
+                nextScan = Date().addingTimeInterval(fast ? 0 : (match.phase == .idle ? 0.3 : 0.12))
+                let prior = coach.lastFrame
+                let tip = await coach.scan(model,announce:spokenTips && !fast)
+                guard heard.isEmpty && model.backgrounded else { continue }
+                if coach.lastFrame > prior { scanCount += 1 }
+                let dt = -fpsStart.timeIntervalSinceNow
+                if dt >= 1 {
+                    let received = max(0,model.receivedFrameCount-fpsBase)
+                    timing = String(format:"%.1f incoming fps · %.1f scans/s",Double(received)/dt,Double(scanCount)/dt)
+                    if taps.placementMS > 0 { timing += " · Last tap pair " + String(taps.placementMS) + " ms" }
+                    fpsStart = Date()
+                    fpsBase = model.receivedFrameCount
+                    scanCount = 0
+                }
+                if match.phase != .idle {
+                    let meter = coach.cachedRead?.elixir ?? -1
+                    let ready = meter >= 0 && (coach.cachedRead?.hand.contains(where: { $0 != nil }) ?? false)
+                    switch match.tick(now:Date(),stamp:coach.lastFrame,code:coach.layout,ready:ready) {
+                    case .wait: continue
+                    case .begin:
+                        taps.arm()
+                        status = "Playing one match"
+                        arenaStatus = status
+                        continue
+                    case .play: break
+                    case .stop:
+                        taps.disarm()
+                        arenaStatus = "No verified arena or results. Taps off."
+                        callout = arenaStatus
+                        break
+                    case .checkResult:
+                        taps.disarm()
+                        arenaStatus = "Checking for results · taps paused"
+                        if let result = try? await menu("finish battle",model,direct:true), result == "Button tapped." {
+                            match = MatchLifecycle()
+                            arenaStatus = "Match finished · no requeue"
+                            callout = arenaStatus
+                            break
+                        }
+                        continue
+                    }
+                    if callout != nil { break }
+                }
+                guard coach.lastFrame > prior else { continue }
                 if taps.armed && heard.isEmpty {
                     let actionReport = await taps.step(model,coach:coach)
                     if let play = taps.confirmed {
@@ -252,6 +349,7 @@ private actor ScreenReader {
                     }
                     arenaStatus = actionReport ?? taps.diagnostic
                     if let result = actionReport {
+                        match = MatchLifecycle()
                         callout = result
                         break
                     }
@@ -259,9 +357,9 @@ private actor ScreenReader {
                 await island.show(coach.cue)
                 snapshot = coach.summary
                 plays = coach.history
-                if let tip, spokenTips && heard.isEmpty && !taps.armed { callout = tip; break }
+                if let tip, match.phase == .idle, spokenTips && heard.isEmpty && !taps.armed { callout = tip; break }
             }
-            if !heard.isEmpty && -changed.timeIntervalSinceNow > 0.85 { break }
+
         }
         return Self.normalize(heard)
     }
@@ -272,15 +370,15 @@ private actor ScreenReader {
     }
 
     private var requestedMenu = ""
-    private func menu(_ words:String,_ model:ProbeModel) async throws -> String {
+    private func menu(_ words:String,_ model:ProbeModel,direct:Bool = false) async throws -> String {
         guard !UserDefaults.standard.bool(forKey:"practice.enabled"), let device = model.session else { return "Phone control unavailable." }
-        if !words.hasSuffix("confirm") {
+        if !direct && !words.hasSuffix("confirm") {
             requestedMenu = words
             menuUntil = Date().addingTimeInterval(15)
             return "Confirm " + words + "?"
         }
-        guard menuUntil > Date(), !requestedMenu.isEmpty else { return "No menu choice pending." }
-        let request = requestedMenu
+        guard direct || (menuUntil > Date() && !requestedMenu.isEmpty) else { return "No menu choice pending." }
+        let request = direct ? words : requestedMenu
         menuUntil = .distantPast
         requestedMenu = ""
         let two = request.contains("two") || request.contains("2")
@@ -313,7 +411,7 @@ private actor ScreenReader {
                 let choices:[String]
                 switch request {
                 case "finish battle","leave results":
-                    guard labels.contains(where:{ ["victory","defeat","winner","draw","match over","crowns"].contains($0) }) else { return "Wait for the results screen." }
+                    guard labels.contains(where:{ ["victory","defeat","winner","draw","match over"].contains($0) }) else { return "Wait for the results screen." }
                     choices = ["ok","continue"]
                 case "start a battle","start battle":
                     guard home else { return "Open the battle lobby." }
@@ -323,7 +421,9 @@ private actor ScreenReader {
                 case "open events": choices = ["events"]
                 default: return "Open Game Modes and try again."
                 }
-                let matches = choices == ["battle"] ? battle : lines.filter { choices.contains(Self.normalize($0.text)) }
+                let matches = choices == ["battle"] ? battle : lines.filter {
+                    choices.contains(Self.normalize($0.text)) && (!direct || $0.box.midY < 0.45)
+                }
                 guard matches.count == 1, let box = matches.first?.box else { return "No unique matching button." }
                 action = .tap(x:Double(box.midX),y:1-Double(box.midY))
             }
@@ -423,13 +523,14 @@ struct LocalVoicePanel: View {
                     Section("Private practice only") {
                         Toggle("Allow automatic taps",isOn:Binding(get:{voice.allowTaps},set:{voice.allowTaps = $0}))
                             .disabled(!voice.running || locked)
+                        if !voice.timing.isEmpty { Text(voice.timing).font(.caption.monospacedDigit()) }
                         if !voice.arenaStatus.isEmpty { Text(voice.arenaStatus).font(.footnote.bold()) }
                         if locked { Text("View-only is enabled in Clash Royale practice settings.") }
-                        Text("Only for supervised practice. In the arena say Phone auto for continuous play while the arena stays verified. Say Phone cancel to disarm. Return here before switching apps. Screen matching cannot distinguish a full-screen replay or confirm the active app.")
+                        Text("For supervised practice, say Start battle from the lobby to queue and play one match without another prompt. A recognized results screen closes automatically. Say Phone cancel to disarm. Return here before switching apps. Screen matching cannot distinguish a full-screen replay or confirm the active app.")
                     }
                     Section("Golem playbook") {
                         Text("Start playing · Defend left · Defend right · Stop playing")
-                        Text("Open events · Play two versus two · Quick match · Start battle · Finish battle. Say Confirm after each button prompt. Finish only closes results.")
+                        Text("Start battle uses the selected mode. Other menu commands ask for confirmation. Stop playing turns off taps but cannot withdraw a queued match.")
                         Text("Say We won or We lost after a match. Confirmed card changes tune local preferences. No recording is saved.")
                     }
                     Section("Royale Coach") {

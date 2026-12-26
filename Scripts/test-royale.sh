@@ -9,7 +9,7 @@ if [[ $(uname -s) == Darwin ]]; then
   app=Examples/CellUseDemo
   xcrun clang -c "$app/RoyaleVision.c" -o "$tmp/vision.o"
   xcrun swiftc -swift-version 6 -parse-as-library -import-objc-header "$app/RoyaleVision.h" \
-    "$app/RoyalePractice.swift" "$app/SkydiveRenderer.swift" Examples/SharedBrand/SessionNote.swift \
+    "$app/RoyalePractice.swift" "$app/SkydiveRenderer.swift" "$app/TowerState.swift" "$app/MatchLifecycle.swift" Examples/SharedBrand/SessionNote.swift \
     Scripts/PracticeChecks.swift "$tmp/vision.o" -o "$tmp/check-practice"
   "$tmp/check-practice"
 fi
