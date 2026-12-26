@@ -86,6 +86,21 @@ int main(void) {
     memset(frame,0,sizeof frame);
     fill(193,468);
     assert(meter()==-1); // do not guess for a partial bar
+    for(int level=2;level<=8;level++){
+        memset(frame,0,sizeof frame);
+        int edge=144+54*level;
+        fill(144,155); fill(182,edge);
+        for(int y=1459;y<1467;y++){
+            for(int x=edge;x<684;x++){
+                uint8_t *pixel=frame+y*S+4*x;
+                pixel[0]=125;pixel[1]=52;pixel[2]=9;
+            }
+        }
+        assert(meter()==-1);
+        for(int y=1459;y<1467;y++) memset(frame+y*S+4*157,245,4*18);
+        assert(meter()==level);
+    }
+    puts("PASS: compressed counter over partial elixir with blue track validation");
     memset(frame,0,sizeof frame);
     fill(144,295);fill(304,468);
     assert(meter()==6); // small divider
