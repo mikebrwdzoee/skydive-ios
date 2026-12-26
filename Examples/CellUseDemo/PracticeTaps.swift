@@ -27,6 +27,15 @@ import DeviceHubMedia
     private var recovery: (slot:Int,card:PracticeCard)?
     private var neutralFrames = 0
     private var selectedSince: Date?
+    private var settledOtherFrames = 0
+    // A missing portrait must not block three readable alternatives forever.
+    // Never infer a successful play from this fallback or retry a stale tap.
+    private func otherSlotsReady(_ read:PracticeReading, slot:Int) -> Bool {
+        let clear = processed >= verifyBy && read.hand[slot] == nil &&
+            read.hand.compactMap { $0 }.count == 3 && read.elixir >= 9
+        settledOtherFrames = clear ? settledOtherFrames + 1 : 0
+        return settledOtherFrames >= 3
+    }
     var confirmed: (String,Int,String)?
     private var invalid = 0
     private var token = UUID()
@@ -60,6 +69,7 @@ import DeviceHubMedia
     func arm() {
         pendingPlay = nil
         recovery = nil
+        settledOtherFrames = 0
         retryUsed = false
         neutralFrames = 0
         selectedSince = nil
@@ -111,6 +121,7 @@ import DeviceHubMedia
             return "Repeated missed play. Check selection. Taps off."
         }
         if !cancelledPlay { retryUsed = true }
+        settledOtherFrames = 0
         recovery = (slot,card)
         neutralFrames = 0
         previous = .waiting
@@ -182,7 +193,10 @@ import DeviceHubMedia
             let neutral = read.hand[check.slot] != nil &&
                 !deck.hasRaisedCard(screen,slot:check.slot,card:check.card)
             neutralFrames = neutral ? neutralFrames + 1 : 0
-            if neutralFrames >= 2 { recovery = nil }
+            if neutralFrames >= 2 || otherSlotsReady(read,slot:check.slot) {
+                recovery = nil
+                settledOtherFrames = 0
+            }
             else if !neutral && Date() >= verifyBy {
                 diagnostic = "Waiting for slot " + String(check.slot+1) + " to settle"
             }
@@ -199,7 +213,16 @@ import DeviceHubMedia
                 retryUsed = false
             } else if Date() >= verifyBy {
                 // A rotating slot can be blank until its replacement arrives.
-                guard let card = oldCard else { return nil }
+                guard let card = oldCard else {
+                    if otherSlotsReady(read,slot:play.3) {
+                        pendingPlay = nil
+                        self.spent = nil
+                        settledOtherFrames = 0
+                        previous = .waiting
+                        diagnostic = "Slot unreadable · reassessing hand"
+                    }
+                    return nil
+                }
                 guard card.id == spent, read.elixir > play.4 else {
                     disarm()
                     return "Play unverified. Taps off."
@@ -300,6 +323,7 @@ import DeviceHubMedia
                 placementMS = Int(processed.timeIntervalSince(sent)*1000)
                 verifyBy = processed.addingTimeInterval(1.5)
                 previous = .waiting
+                settledOtherFrames = 0
                 spent = card.id
                 pendingPlay = (card.name,lane,coach.plan.context(card.name,defending,coach.threat),cue.slot-1,read.elixir-card.cost+1)
                 next = processed.addingTimeInterval(0.48)

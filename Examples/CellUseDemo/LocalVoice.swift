@@ -73,6 +73,17 @@ private actor ScreenReader {
         didSet { if !allowTaps { taps.disarm(); match = MatchLifecycle() } }
     }
     private(set) var arenaStatus = ""
+    private(set) var lastPlays = [String]()
+    private(set) var confirmedCount = 0
+    private(set) var lastHand = ""
+    private(set) var reserveRead = -1
+    private func clearReport() {
+        lastPlays = []
+        confirmedCount = 0
+        lastHand = ""
+        reserveRead = -1
+        arenaStatus = ""
+    }
     private let taps = PracticeTaps()
     private let island = ArenaIsland()
     private let speaker = AVSpeechSynthesizer()
@@ -99,6 +110,7 @@ private actor ScreenReader {
         guard !running else { return }
         allowTaps = false
         running = true
+        clearReport()
         timing = ""
         fpsBase = model.receivedFrameCount
         fpsStart = Date()
@@ -189,6 +201,7 @@ private actor ScreenReader {
                         coach = RoyaleCoach()
                         plays = []
                         snapshot = ""
+                        clearReport()
                         match.start(at:Date())
                         arenaStatus = "Waiting for match · no taps during loading"
                         status = arenaStatus
@@ -318,7 +331,14 @@ private actor ScreenReader {
                 let prior = coach.lastFrame
                 let tip = await coach.scan(model,announce:spokenTips && !fast)
                 guard !shouldPause() && model.backgrounded else { continue }
-                if coach.lastFrame > prior { scanCount += 1 }
+                if coach.lastFrame > prior {
+                    scanCount += 1
+                    if coach.layout == 0 || coach.layout == 2, let reading = coach.cachedRead {
+                        if reserveRead != reading.elixir { reserveRead = reading.elixir }
+                        let hand = reading.hand.map { $0?.name ?? "?" }.joined(separator:"  ·  ")
+                        if lastHand != hand { lastHand = hand }
+                    }
+                }
                 let dt = -fpsStart.timeIntervalSinceNow
                 if dt >= 1 {
                     let received = max(0,model.receivedFrameCount-fpsBase)
@@ -384,6 +404,8 @@ private actor ScreenReader {
                 if taps.armed && !shouldPause() {
                     let actionReport = await taps.step(model,coach:coach,cancelled:{ shouldPause() })
                     if let play = taps.confirmed {
+                        confirmedCount += 1
+                        lastPlays = Array((lastPlays + [play.0]).suffix(4))
                         coach.plan.played(play.0,lane:play.1,context:play.2)
                         taps.confirmed = nil
                     }
@@ -549,6 +571,36 @@ struct LocalVoicePanel: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @AppStorage("practice.enabled") private var locked = false
+    private var battleReadout: some View {
+        VStack(alignment:.leading,spacing:12) {
+            HStack {
+                SkydiveEmblem(size:40)
+                VStack(alignment:.leading) {
+                    Text("CROWNLINE").tracking(1.8).font(.caption.bold()).foregroundStyle(.yellow)
+                    Text("Battle report").font(.title3.bold())
+                }
+                Spacer()
+                Label(String(voice.confirmedCount),systemImage:"checkmark.circle.fill")
+                    .foregroundStyle(.mint).accessibilityLabel("Confirmed plays " + String(voice.confirmedCount))
+            }
+            HStack(spacing:4) {
+                ForEach(0..<10,id:\.self) { i in
+                    Capsule().fill(i < voice.reserveRead ? Color.pink : Color.white.opacity(0.13)).frame(height:9)
+                }
+                Text(voice.reserveRead < 0 ? "–" : String(voice.reserveRead))
+                    .font(.headline.monospacedDigit()).frame(width:26)
+            }.accessibilityElement(children:.ignore).accessibilityLabel("Last elixir " + (voice.reserveRead < 0 ? "unknown" : String(voice.reserveRead)))
+            Text(voice.lastHand.isEmpty ? "Waiting for a live hand" : voice.lastHand)
+                .font(.subheadline.bold())
+            if !voice.lastPlays.isEmpty {
+                Text("Confirmed  " + voice.lastPlays.joined(separator:" → ")).font(.caption).foregroundStyle(.mint)
+            }
+            Text(voice.arenaStatus.isEmpty ? "Say “Start battle” from the lobby." : voice.arenaStatus)
+                .font(.subheadline)
+            if !voice.timing.isEmpty { Text(voice.timing).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+        }.padding(.vertical,8)
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -563,17 +615,19 @@ struct LocalVoicePanel: View {
                     Text("Pair in Phone control first. Keep your iPhone upright. After starting, switch apps. In coach mode your mic and screen stay active until stopped or interrupted. Answers play aloud. Avoid sensitive screens.")
                 }
                 if coaching {
+                    Section {
+                        battleReadout
+                    }.listRowBackground(Color(red:0.16,green:0.12,blue:0.34))
                     Section("Private practice only") {
                         Toggle("Allow automatic taps",isOn:Binding(get:{voice.allowTaps},set:{voice.allowTaps = $0}))
                             .disabled(!voice.running || locked)
-                        if !voice.timing.isEmpty { Text(voice.timing).font(.caption.monospacedDigit()) }
-                        if !voice.arenaStatus.isEmpty { Text(voice.arenaStatus).font(.footnote.bold()) }
+
                         if locked { Text("View-only is enabled in Clash Royale practice settings.") }
                         Text("For supervised practice, say Start battle from the lobby to queue and play one match without another prompt. A recognized results screen closes automatically. Say Phone cancel to disarm. Return here before switching apps. Screen matching cannot distinguish a full-screen replay or confirm the active app.")
                     }
                     Section("Golem playbook") {
                         Text("Start playing · Defend left · Defend right · Stop playing")
-                        Text("Solo Hog Rider pull · Save a Hog Rider enemy example or say Hog left or Hog right. Watches the lane for six seconds. A pull depends on the approach and timing.")
+                        Text("Hog Rider is included. Say “Hog left” or “Hog right” to flag a lane for six seconds. A King pull needs a clear solo approach and Tornado in hand.")
                         Text("Start battle uses the selected mode. Wait through the intro. Play starts when the arena, hand and elixir are visible. Other menu commands ask for confirmation. Stop playing turns off taps but cannot withdraw a queued match.")
                         Text("A clear Victory or Defeat saves the result. Otherwise say We won or We lost. Confirmed card changes tune local preferences. No recording is saved.")
                     }
@@ -601,10 +655,12 @@ struct LocalVoicePanel: View {
                     Text("Uses English (US) on-device speech. Ask needs Apple Intelligence and reads text only. Coach uses your saved practice samples. Practice mode disables taps and scrolling.")
                 }
                 }
-            }.navigationTitle(coaching ? "Royale Coach" : "On-device voice")
+            }.scrollContentBackground(.hidden)
+                .background(Color(red:0.055,green:0.055,blue:0.14))
+                .navigationTitle(coaching ? "Royale Coach" : "On-device voice")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { dismiss() }.disabled(voice.running) }
-        }.interactiveDismissDisabled(voice.running)
+        }.preferredColorScheme(.dark).tint(.cyan).interactiveDismissDisabled(voice.running)
             .onChange(of:phase) { _,new in
                 if new == .active && model.backgrounded == false && voice.running { voice.allowTaps = false }
             }

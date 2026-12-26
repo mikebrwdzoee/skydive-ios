@@ -34,7 +34,7 @@ private struct Badge: View {
                 Badge(size:48,turns:context.state.turns)
                 VStack(alignment:.leading,spacing:3) {
                     HStack(spacing:6) {
-                        Text("Skydive").font(.headline)
+                        Text("Crownline").font(.headline)
                         if let note = context.state.feedbackNote, note.needsAlert || note.practiceTip {
                             Text(context.state.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         }
@@ -57,7 +57,7 @@ private struct Badge: View {
                 DynamicIslandExpandedRegion(.leading) { Badge(size:40,turns:context.state.turns) }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing:3) {
-                        Text("Skydive").font(.headline)
+                        Text("Crownline").font(.headline)
                         Text(context.state.placement == nil ? context.state.title : "Royale Coach").font(.caption).foregroundStyle(.secondary)
                     }
                 }

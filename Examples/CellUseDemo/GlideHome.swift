@@ -43,9 +43,11 @@ struct GlideHome: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var textSize
-    @ScaledMetric private var orbSize = 164.0
-    private let ink = Color(red:0.09,green:0.16,blue:0.26)
-    private let blue = Color(red:0.14,green:0.35,blue:0.88)
+
+    @State private var deckOpen = false
+    private let ink = Color.white
+    private let gold = Color(red:1,green:0.81,blue:0.32)
+    private let blue = Color(red:0.46,green:0.82,blue:1)
     private var title: String {
         if coachMode && !live.active && !account.busy && reconnect == nil { return "Royale Coach" }
         if reconnect != nil { return "Getting ready…" }
@@ -66,11 +68,11 @@ struct GlideHome: View {
         if live.active { return "Connecting…" }
         if account.busy { return account.code.isEmpty ? "Connecting…" : "Approve on OpenAI" }
         if !account.signedIn { return "Talk to your iPhone" }
-        return canStart ? "Ready to dive?" : "Connect this iPhone"
+        return canStart ? "Ready to connect?" : "Connect this iPhone"
     }
     private var subtitle: String {
-        if coachMode && !live.active && !account.busy && reconnect == nil { return "Local visual tips. Automatic taps are off until enabled for private practice." }
-        if reconnect != nil { return "Keep your iPhone upright while Skydive connects." }
+        if coachMode && !live.active && !account.busy && reconnect == nil { return "Start a session, enable taps and say “Start battle” in the lobby." }
+        if reconnect != nil { return "Keep your iPhone upright while Crownline connects." }
         if let issue = live.issue { return issue.hint }
         if live.active { return live.quietInput || live.paused ? live.message : live.note?.text ?? live.message }
         if account.busy {
@@ -136,17 +138,17 @@ struct GlideHome: View {
                 guard !Task.isCancelled else { return }
                 switch error as? GlideReconnectError {
                 case .pairing, .choose: setup = true
-                case .tunnel: problem = "Skydive couldn’t start its local VPN. Check for another active VPN and try again."
-                case .network: problem = "Check Wi-Fi and Skydive’s Local Network permission, then try again."
+                case .tunnel: problem = "Crownline couldn’t start its local VPN. Check for another active VPN and try again."
+                case .network: problem = "Check Wi-Fi and Crownline’s Local Network permission, then try again."
                 case .portrait: problem = "Hold your iPhone upright and tap Start again."
                 case .busy: problem = "Phone control is busy. Try again in a moment."
                 default:
                     switch model.lastFailure {
                     case .needsPairing, .corruptPairingRecord, .peerAuthenticationFailed:
-                        problem = "Skydive couldn’t verify your pairing. Open Settings, then Phone control to pair again."
+                        problem = "Crownline couldn’t verify your pairing. Open Settings, then Phone control to pair again."
                     case .developerModeDisabled: problem = "Turn on Developer Mode in Settings under Privacy & Security."
                     case .deviceLocked: problem = "Unlock this iPhone and try again."
-                    default: problem = "Skydive couldn’t reach this iPhone. Check Wi-Fi and tap Start to retry."
+                    default: problem = "Crownline couldn’t reach this iPhone. Check Wi-Fi and tap Start to retry."
                     }
                 }
             }
@@ -163,11 +165,55 @@ struct GlideHome: View {
         }.padding(.top,10)
     }
 
+    private var loadout: some View {
+        let cards = PracticeDeck.load().cards
+        let cost = cards.reduce(0) { $0 + $1.cost }
+        let mean = Double(cost) / Double(max(1,cards.count))
+        return Button { deckOpen = true } label: {
+            VStack(alignment:.leading,spacing:13) {
+                HStack {
+                    Text("BATTLE DECK").tracking(1.4)
+                    Spacer()
+                    Label(String(format:"%.1f",mean),systemImage:"drop.fill").foregroundStyle(.pink)
+                    Image(systemName:"chevron.right")
+                }.font(.caption.bold())
+                if cards.isEmpty {
+                    Text("Set up your cards")
+                } else {
+                    LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],alignment:.leading,spacing:8) {
+                        ForEach(cards) { card in
+                            HStack(spacing:6) {
+                                Text(String(card.cost)).font(.caption.bold()).frame(width:23,height:23)
+                                    .background(Color.purple.gradient,in:Circle())
+                                Text(card.name).font(.footnote.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                            }
+                        }
+                    }
+                }
+                Divider()
+                HStack {
+                    Label(String(RivalSample.load().count) + " enemy examples",systemImage:"scope")
+                    Spacer()
+                    Text("Edit deck").foregroundStyle(gold)
+                }.font(.caption.bold())
+            }.padding(16).background(.white.opacity(0.075),in:RoundedRectangle(cornerRadius:20))
+                .overlay(RoundedRectangle(cornerRadius:20).stroke(.white.opacity(0.14)))
+        }.buttonStyle(.plain).frame(maxWidth:400).padding(.top,18)
+    }
+
+    private var crest: some View {
+        VStack(spacing:12) {
+            SkydiveEmblem(size:104).shadow(color:.purple.opacity(0.46),radius:26,y:9)
+            Text(coachMode ? "PRIVATE PRACTICE" : "VOICE CONTROL")
+                .font(.caption.bold()).tracking(2.1).foregroundStyle(gold)
+        }
+    }
+
     private var homeContent: some View {
         GeometryReader { geo in
             let compact = geo.size.height < 690 || textSize >= .xxLarge
             let content = VStack(spacing:0) {
-                HStack(spacing:7) { Image("SkydiveMark").resizable().frame(width:23,height:23); Text("Skydive") }.font(.title2.bold()).padding(.top,compact ? 16 : 26)
+                Text("CROWNLINE").tracking(2.2).font(.title2.bold()).padding(.top,compact ? 16 : 26)
                     .frame(maxWidth:.infinity)
                     .overlay(alignment:.topLeading) {
                         if account.signedIn {
@@ -186,14 +232,9 @@ struct GlideHome: View {
                     Label("Replay practice · View only",systemImage:"eye")
                         .font(.caption.bold()).foregroundStyle(.secondary).padding(.top,6)
                 }
-                Spacer(minLength:compact ? 12 : 30)
-                let d = min(orbSize,geo.size.width*0.46,geo.size.height*(compact ? 0.15 : 0.25))
-                SkydiveBloom(size:d,listening:live.streaming,
-                             visible:!setup && !settings && page == nil && !share && !authorize)
-                    .scaleEffect(reduceMotion ? 1 : (live.streaming ? 1.055 : (live.active || reconnect != nil ? 0.96 : 1)))
-                    .animation(reduceMotion ? nil : .spring(duration:0.45,bounce:0.19),value:live.streaming)
-                    .animation(reduceMotion ? nil : .easeInOut(duration:0.22),value:live.active || reconnect != nil)
-                Text(title).font(.system(size:30,weight:.bold)).tracking(-0.9).padding(.top,compact ? 16 : 40)
+                Spacer(minLength:compact ? 12 : 22)
+                crest
+                Text(title).font(.system(size:32,weight:.black,design:.rounded)).tracking(-0.9).padding(.top,compact ? 8 : 14)
                     .contentTransition(.opacity)
                     .animation(reduceMotion ? nil : .easeInOut(duration:0.2),value:title)
                 Text(verbatim:subtitle)
@@ -203,6 +244,7 @@ struct GlideHome: View {
                     .animation(reduceMotion ? nil : .easeInOut(duration:0.2),value:subtitle)
                     .font(.body).lineSpacing(3).foregroundStyle(ink.opacity(0.73))
                     .frame(maxWidth:320).fixedSize(horizontal:false,vertical:true).padding(.top,12)
+                if coachMode && !live.active && !account.busy && reconnect == nil { loadout }
                 if live.note != nil && !live.quietInput {
                     Button("Read full message") {
                         if let saved = inbox.items.first, saved.note == live.note { inbox.open(saved.id) }
@@ -229,7 +271,7 @@ struct GlideHome: View {
                     } label: {
                         Label(live.needsUnmute ? "Unmute and resume" : live.paused ? "Resume" : "Pause",systemImage:live.paused ? "play.fill" : "pause.fill")
                             .font(.subheadline.weight(.semibold)).padding(.horizontal,20).frame(minHeight:46)
-                            .background(.white.opacity(0.85),in:Capsule())
+                            .background(.white.opacity(0.14),in:Capsule())
                     }.buttonStyle(.plain).padding(.top,22)
                 }
                 if !live.active && !account.busy && reconnect == nil {
@@ -238,7 +280,7 @@ struct GlideHome: View {
                         Text(live.message).font(.subheadline).foregroundStyle(.secondary).padding(.top,14)
                     }
                 }
-                Spacer(minLength:compact ? 16 : 40)
+                Spacer(minLength:compact ? 8 : 14)
                 Button {
                     if let reconnect { reconnect.cancel() }
                     else if live.active { live.stop() }
@@ -250,20 +292,20 @@ struct GlideHome: View {
                         else if reconnect == nil && !account.busy && account.signedIn && canStart {
                             Image(systemName:"waveform").font(.title3.weight(.semibold))
                         }
-                        Text(actionTitle).font(.headline)
+                        Text(actionTitle).font(.system(.title3,design:.rounded,weight:.black))
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(live.active ? Color.white : Color.black)
                     .padding(.horizontal,20).padding(.vertical,15)
                     .frame(maxWidth:.infinity,minHeight:60)
                     .background {
-                        Capsule().fill(LinearGradient(colors:live.active
+                        RoundedRectangle(cornerRadius:18).fill(LinearGradient(colors:live.active
                             ? [Color(red:0.85,green:0.17,blue:0.23),Color(red:0.72,green:0.08,blue:0.17)]
-                            : [Color(red:0.07,green:0.42,blue:0.92),blue,Color(red:0.18,green:0.23,blue:0.78)],
+                            : [Color(red:1,green:0.92,blue:0.52),gold,Color.orange],
                             startPoint:.topLeading,endPoint:.bottomTrailing))
-                            .overlay(Capsule().strokeBorder(.white.opacity(0.24),lineWidth:1))
-                            .shadow(color:(live.active ? Color.red : blue).opacity(0.20),radius:14,y:7)
+                            .overlay(RoundedRectangle(cornerRadius:18).strokeBorder(.white.opacity(0.24),lineWidth:1))
+                            .shadow(color:(live.active ? Color.red : gold).opacity(0.20),radius:14,y:7)
                     }
-                    .contentShape(Capsule())
+                    .contentShape(Rectangle())
                 }.buttonStyle(.plain).frame(maxWidth:380)
                     .animation(reduceMotion ? nil : .easeInOut(duration:0.24),value:live.active)
                 if !live.active && !account.busy && reconnect == nil {
@@ -280,9 +322,9 @@ struct GlideHome: View {
                     Text("Pause or stop anytime").font(.footnote).foregroundStyle(ink.opacity(0.67))
                         .padding(.top,18)
                 }
-                Color.clear.frame(height:compact ? 12 : 30).accessibilityHidden(true)
+                Color.clear.frame(height:compact ? 12 : 22).accessibilityHidden(true)
             }.padding(.horizontal,24)
-            if textSize.isAccessibilitySize {
+            if textSize.isAccessibilitySize || coachMode || compact {
                 ScrollView { content.frame(minHeight:geo.size.height) }
                     .scrollBounceBehavior(.basedOnSize)
             } else {
@@ -290,8 +332,8 @@ struct GlideHome: View {
             }
         }
         .multilineTextAlignment(.center).foregroundStyle(ink).tint(blue)
-        .background(LinearGradient(colors:[Color(red:0.88,green:0.94,blue:1),Color(red:0.98,green:0.99,blue:1)],startPoint:.top,endPoint:.bottom).ignoresSafeArea())
-        .preferredColorScheme(.light)
+        .background(LinearGradient(colors:[Color(red:0.16,green:0.12,blue:0.38),Color(red:0.052,green:0.058,blue:0.15),Color(red:0.04,green:0.045,blue:0.10)],startPoint:.top,endPoint:.bottom).ignoresSafeArea())
+        .preferredColorScheme(.dark)
         .sensoryFeedback(.impact(weight:.light,intensity:0.75),trigger:live.connected) { was, now in !was && now }
         .sensoryFeedback(.impact(weight:.medium,intensity:0.85),trigger:live.connected) { was, now in was && !now }
         .onChange(of:live.note) { _, note in if note == nil { showReply = false } }
@@ -302,6 +344,11 @@ struct GlideHome: View {
 
     private var panels: some View {
         homeContent
+        .sheet(isPresented:$deckOpen) {
+            NavigationStack {
+                RoyaleSettings().toolbar { Button("Done") { deckOpen = false } }
+            }.preferredColorScheme(.dark)
+        }
         .sheet(isPresented:$localPanel) { LocalVoicePanel(model:model,voice:localVoice,coaching:useCoach) }
         .sheet(isPresented:$inbox.presented) { ReplyHistory(live:live,inbox:inbox) }
         .sheet(isPresented:$showReply) {
@@ -309,7 +356,7 @@ struct GlideHome: View {
                 ScrollView {
                     Text(verbatim:live.note?.text ?? "").privacySensitive()
                         .frame(maxWidth:.infinity,alignment:.leading).padding()
-                }.navigationTitle("Skydive").navigationBarTitleDisplayMode(.inline)
+                }.navigationTitle("Crownline").navigationBarTitleDisplayMode(.inline)
                     .toolbar { Button("Done") { showReply = false } }
                     .safeAreaInset(edge:.bottom) {
                         Button("Stop session",role:.destructive) { live.stop() }.padding()
@@ -423,7 +470,7 @@ private struct SkydiveSettings: View {
                                 Text("3. Search for Start Skydive and select it.")
                             }
                             Section {
-                                Text("Press and hold the Action Button to open Skydive. Unlock your iPhone if asked.")
+                                Text("Press and hold the Action Button to open Crownline. Unlock your iPhone if asked.")
                                 Text("Once set up, this starts sharing your screen and microphone with OpenAI. Your sharing confirmation setting still applies.")
                             }
                         }.navigationTitle("Action Button")
@@ -477,7 +524,7 @@ private struct SkydiveSettings: View {
                 Section {
                     let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "—"
                     let build = Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "—"
-                    LabeledContent("Skydive",value:"\(version) (build \(build))")
+                    LabeledContent("Crownline",value:"\(version) (build \(build))")
                 } footer: {
                     Text("An unofficial client for personal use.")
                 }
@@ -493,7 +540,7 @@ private struct SkydiveSettings: View {
                 case .usage: RunDetails(diagnostics:diagnostics,account:account)
                 }
             }
-            .confirmationDialog("Sign out of Skydive?",isPresented:$confirmSignOut,titleVisibility:.visible) {
+            .confirmationDialog("Sign out of Crownline?",isPresented:$confirmSignOut,titleVisibility:.visible) {
                 Button("Sign out",role:.destructive) {
                     do { try account.logout(); consent = false; dismiss() }
                     catch { logoutError = true }

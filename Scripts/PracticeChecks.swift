@@ -149,6 +149,28 @@ import CoreVideo
         let poor = PracticeReading(features:[],hand:[tank,electro,bow,barrel],elixir:2,tip:nil)
         precondition(deck.cue(poor,lanes:1,threat:1,plan:plan) == .waiting)
         precondition(deck.cue(poor,lanes:1,threat:3,plan:plan).slot == 4)
+        let rider = PracticeCard(name:"Dragon rider",cost:6,role:2,feature:[])
+        let eight = [tank,rider,bow,melee,pump,barrel,spell,electro]
+        var checked = 0
+        for bits in 0..<256 where bits.nonzeroBitCount == 4 {
+            let four = eight.indices.filter { bits & (1 << $0) != 0 }.map { eight[$0] }
+            for e in 9...10 {
+                var fresh = PushPlan()
+                for step in 0...6 {
+                    let time = now.addingTimeInterval(-3 + Double(step)*0.45)
+                    fresh.observe(0,kinds:[0,0],at:time)
+                    fresh.meter(e,at:time)
+                }
+                let frame = PracticeReading(features:[],hand:four.map { Optional($0) },elixir:e,tip:nil)
+                let move = deck.cue(frame,lanes:0,plan:fresh)
+                precondition((1...4).contains(move.slot))
+                precondition(move.name != "Tornado" && move.name != "Barbarian Barrel")
+                precondition((0.48...0.74).contains(move.y))
+                checked += 1
+            }
+        }
+        precondition(checked == 140)
+        print("PASS: 70 quiet four-card hands at both nine and ten elixir")
         print("PASS: split, swarm, chain and elixir budget")
         print("PASS: Hog Rider cycle, mirror, approach and solo checks")
         print("PASS: early warning, air defense, split lanes and rear support")
