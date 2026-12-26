@@ -19,7 +19,7 @@ struct MatchLifecycle {
         deadline = now.addingTimeInterval(120)
     }
 
-    mutating func tick(now:Date,stamp:Date,code:Int32,ready:Bool) -> Event {
+    mutating func tick(now:Date,stamp:Date,code:Int32,ready:Bool,raised:Bool = false) -> Event {
         if phase == .idle { return .wait }
         if phase != .live && now > deadline { phase = .idle; return .stop }
         let fresh = (0...0.35).contains(now.timeIntervalSince(stamp))
@@ -30,11 +30,11 @@ struct MatchLifecycle {
         previous = stamp
         switch phase {
         case .loading:
-            guard code == 0 || code == 2 else { profile = -1; return .wait }
+            guard code == 0 || code == 2 || (raised && (code == 1 || code == 3)) else { profile = -1; return .wait }
             // A rotating slot may be blank on the first frame. Verify
             // consecutive layouts and demand a readable hand on the second.
-            guard ready else { profile = Int(code); return .wait }
-            if profile == Int(code) && gap < 1.25 {
+            guard ready else { profile = Int(code) & ~1; return .wait }
+            if profile == (Int(code) & ~1) && gap < 2.0 {
                 phase = .live
                 if grace == .distantPast {
                     grace = now.addingTimeInterval(12)
@@ -42,7 +42,7 @@ struct MatchLifecycle {
                 }
                 return .begin
             }
-            profile = Int(code)
+            profile = Int(code) & ~1
             return .wait
         case .live:
             if code >= 0 && Int(code)/2 == profile/2 {
@@ -60,9 +60,9 @@ struct MatchLifecycle {
             return .wait
         case .results:
             // The result button has not been confirmed. Reacquire only
-            // the same live layout with a neutral hand on two fresh frames.
-            if ready && Int(code) == profile {
-                if returning && gap < 0.8 {
+            // the same live layout with a readable hand on two fresh frames.
+            if ready && (Int(code) == profile || (raised && Int(code) == profile + 1)) {
+                if returning && gap < 2.0 {
                     returning = false
                     missingSince = nil
                     phase = .live
@@ -79,5 +79,68 @@ struct MatchLifecycle {
             return .wait
         case .idle: return .wait
         }
+    }
+}
+
+// One observation per distinct, fresh screen. A slow feed changes the
+// spacing of observations, never the maximum age of an actionable frame.
+struct PlayTracker {
+    enum Action: Equatable { case wait, place, release, confirmed, reassess }
+    private(set) var slot = -1
+    private(set) var cardID: UUID?
+    private var sent = Date.distantPast
+    private var previous = Date.distantPast
+    private var placements = 0
+    private var before = 0
+    private var cost = 0
+    private var neutral = 0
+    private var selected = 0
+    private var released = false
+
+    mutating func start(slot:Int, card:PracticeCard, amount:Int, at time:Date) {
+        self = PlayTracker()
+        self.slot = slot
+        cardID = card.id
+        cost = card.cost
+        before = amount
+        sent = time
+        previous = time
+    }
+
+    mutating func observe(at time:Date, raised:Int?, boundary:Bool, current:UUID?,
+                          amount:Int, stillWanted:Bool, fresh:Bool) -> Action {
+        guard fresh, time > previous, amount >= 0, let id = cardID else { return .wait }
+        previous = time
+        let elapsed = time.timeIntervalSince(sent)
+        if raised != nil || boundary {
+            neutral = 0
+            if let raised, raised != slot { return .reassess }
+            guard raised == slot, current == id else { selected = 0; return .wait }
+            selected += 1
+            if released || placements > 0 {
+                // Let the game acknowledge the tap. Do not repeat while
+                // elixir has dropped or a placement animation is running.
+                guard elapsed >= 0.8, selected >= 2, amount > before-cost else { return .wait }
+            }
+            if !stillWanted || amount < cost || placements >= 2 || released {
+                guard selected >= 2, elapsed >= 0.28 else { return .wait }
+                sent = time
+                selected = 0
+                released = true
+                return .release
+            }
+            placements += 1
+            before = amount
+            sent = time
+            selected = 0
+            return .place
+        }
+        selected = 0
+        neutral += 1
+        if placements > 0 && current != id && (current != nil || amount <= before-cost) {
+            return .confirmed
+        }
+        if neutral >= 2 && (released || elapsed >= 1.25) { return .reassess }
+        return .wait
     }
 }

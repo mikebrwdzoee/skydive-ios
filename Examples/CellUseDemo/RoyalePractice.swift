@@ -175,13 +175,23 @@ extension PracticeDeck {
 }
 
 extension PracticeDeck {
-    // Spells can lift a portrait without showing the troop placement boundary.
-    func hasRaisedCard(_ screen:PreparedScreen, slot:Int, card:PracticeCard) -> Bool {
-        guard (0..<4).contains(slot), points.indices.contains(slot) else { return false }
+    // A selected portrait moves upward, including the Barbarian Barrel
+    // when the game also draws a red deployment boundary.
+    func selectedHand(_ screen:PreparedScreen, normal:PracticeReading) -> (Int,PracticeReading)? {
         var lifted = self
-        lifted.points[slot].y -= 20.0/1536.0
-        guard let high = lifted.read(screen), high.hand[slot]?.id == card.id,
-              let normal = read(screen) else { return false }
+        for i in 0..<4 { lifted.points[i].y -= 20.0/1536.0 }
+        guard let high = lifted.read(screen) else { return nil }
+        let candidates = high.hand.indices.filter { i in
+            guard let card = high.hand[i] else { return false }
+            return raised(normal,high,slot:i,card:card)
+        }
+        guard candidates.count == 1, let slot = candidates.first, let card = high.hand[slot],
+              !normal.hand.indices.contains(where:{ $0 != slot && normal.hand[$0]?.id == card.id }) else { return nil }
+        var hand = normal.hand
+        hand[slot] = card
+        return (slot,PracticeReading(features:normal.features,hand:hand,elixir:normal.elixir,tip:nil))
+    }
+    private func raised(_ normal:PracticeReading,_ high:PracticeReading,slot:Int,card:PracticeCard) -> Bool {
         let h = high.features[slot], n = normal.features[slot]
         guard h.count == 144 && n.count == 144 else { return false }
         func error(_ bytes:[UInt8]) -> Int {

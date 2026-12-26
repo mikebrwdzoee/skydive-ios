@@ -156,6 +156,31 @@ import CoreVideo
         let airDefense = choice([tank,rider,spell,bow],1)
         precondition(airDefense.slot == 4 && airDefense.x < 0.5)
         print("PASS: left Balloon at full elixir selects Archers in slot four")
+        var tracker = PlayTracker()
+        func stepPlay(_ t:Double,_ wanted:Bool,_ lifted:Bool = true,_ fresh:Bool = true) -> PlayTracker.Action {
+            tracker.observe(at:now.addingTimeInterval(t),raised:lifted ? 1 : nil,boundary:lifted,
+                            current:lifted ? barrel.id : bow.id,amount:lifted ? 10 : 8,stillWanted:wanted,fresh:fresh)
+        }
+        tracker.start(slot:1,card:barrel,amount:10,at:now)
+        precondition(stepPlay(1.1,true,true,false) == .wait)
+        precondition(stepPlay(1.1,true) == .place)
+        precondition(stepPlay(1.1,true) == .wait)
+        precondition(stepPlay(2.2,true) == .wait)
+        precondition(stepPlay(3.3,true) == .place)
+        precondition(stepPlay(4.4,false,false) == .confirmed)
+        tracker.start(slot:1,card:barrel,amount:10,at:now)
+        precondition(stepPlay(1.1,false) == .wait)
+        precondition(stepPlay(2.2,false) == .release)
+        precondition(stepPlay(3.3,false,false) == .wait)
+        precondition(stepPlay(4.4,false,false) == .reassess)
+        plan = PushPlan()
+        plan.observe(0xa0002,kinds:[0,1],at:now)
+        precondition(choice([pump,barrel,tank,melee],1) == .waiting)
+        precondition(choice([pump,barrel,bow,melee],1).slot == 3)
+        plan = PushPlan()
+        plan.observe(0xa0002,kinds:[0,3],at:now)
+        precondition(choice([pump,barrel,tank,melee],3).slot == 2)
+        print("PASS: raised Barrel recovery, slow frames, air and ground defenses")
         let eight = [tank,rider,bow,melee,pump,barrel,spell,electro]
         var checked = 0
         for bits in 0..<256 where bits.nonzeroBitCount == 4 {
@@ -186,6 +211,12 @@ import CoreVideo
         checkDefense()
         var cycle = MatchLifecycle()
         let intro = Date()
+        cycle.start(at:intro)
+        for idx in 1...3 {
+            let stamp = intro.addingTimeInterval(Double(idx)*1.11)
+            let ev = cycle.tick(now:stamp,stamp:stamp,code:1,ready:true,raised:true)
+            precondition(ev == (idx == 1 ? .wait : (idx == 2 ? .begin : .play)))
+        }
         cycle.start(at:intro)
         func introEvent(_ t:Double,_ code:Int32,_ ready:Bool) -> MatchLifecycle.Event {
             let time = intro.addingTimeInterval(t)

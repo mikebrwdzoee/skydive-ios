@@ -117,7 +117,7 @@ struct RoyaleCoach {
     private static func classify(_ name:String) -> Int32 {
         let n = name.lowercased()
         if ["hog","hog rider","hogrider"].contains(n) { return 5 }
-        if ["balloon","dragon","minion","hound","bats","phoenix","flying"].contains(where:{n.contains($0)}) { return 1 }
+        if ["skeleton barrel","balloon","dragon","minion","hound","bats","phoenix","flying"].contains(where:{n.contains($0)}) { return 1 }
         if ["giant","golem","inferno","sparky","pekka","ram"].contains(where:{n.contains($0)}) { return 2 }
         if ["army","gang","goblin","skeleton","guards","ice spirit"].contains(where:{n.contains($0)}) { return 3 }
         if ["hog","knight","prince","bandit","valkyrie","musketeer"].contains(where:{n.contains($0)}) { return 4 }
@@ -136,6 +136,8 @@ struct RoyaleCoach {
     var renderer: SkydiveRenderer?
     var cachedScreen: PreparedScreen?
     var cachedRead: PracticeReading?
+    var selectedSlot: Int?
+    var visibleLanes = 0
     var layout: Int32 = -1
     var renderHeight = 0
     var pendingAmount: Int?
@@ -174,9 +176,10 @@ struct RoyaleCoach {
     @MainActor mutating func scan(_ model:ProbeModel, announce:Bool = true) async -> String? {
         cue = .waiting
         guard model.backgrounded, let f = model.latestFrame, f.metadata.orientation == .portrait,
+              f.metadata.generation.rawValue == model.session?.id.rawValue,
               f.metadata.receivedAt > lastFrame, -f.metadata.receivedAt.timeIntervalSinceNow < 1 else { return nil }
         // After any interruption require a second matching decision before input.
-        if f.metadata.receivedAt.timeIntervalSince(lastFrame) > 0.75 {
+        if f.metadata.receivedAt.timeIntervalSince(lastFrame) > 2.0 {
             previousCue = .waiting
             previous = 0
         }
@@ -189,10 +192,17 @@ struct RoyaleCoach {
         }
         cachedScreen = await renderer?.prepare(image,time:lastFrame,compareWith:nil)
         cachedRead = nil
+        selectedSlot = nil
+        visibleLanes = 0
         layout = -1
         if let screen = cachedScreen {
             cachedRead = deck.read(screen)
             layout = PracticeTaps.surface(screen,reading:cachedRead)
+            if (0..<4).contains(layout), let reading = cachedRead,
+               let (slot, corrected) = deck.selectedHand(screen,normal:reading) {
+                selectedSlot = slot
+                cachedRead = corrected
+            }
             plan.towers.update(screen,code:layout,time:lastFrame)
         }
         guard let screen = cachedScreen, let reading = cachedRead, reading.elixir >= 0 else {
@@ -203,6 +213,7 @@ struct RoyaleCoach {
             return nil
         }
         let (mask,_,sides) = RivalSample.inspect(screen,samples:samples)
+        visibleLanes = (mask & 3) | ((mask >> 10) & 3)
         var kinds: [Int32] = [0,0]
         for side in 0..<2 {
             for i in samples.indices where Int(sides[side]) & (4 << i) != 0 {
@@ -210,7 +221,7 @@ struct RoyaleCoach {
                 if kind == 1 || (kinds[side] != 1 && (kind == 5 || kinds[side] == 0)) { kinds[side] = kind }
             }
         }
-        plan.solo = layout == 0
+        plan.solo = layout == 0 || layout == 1
         plan.nextTornado = plan.solo && RivalSample.tornadoNext(screen)
         plan.meter(reading.elixir,at:lastFrame)
         plan.observe(mask,kinds:kinds,at:lastFrame)
@@ -234,7 +245,7 @@ struct RoyaleCoach {
             plan.nextTornado = deck.cards.contains { $0.name.lowercased() == "tornado" }
         }
         let target = deck.cue(reading,lanes:lanes,threat:threat,anticipated:anticipated,plan:plan)
-        if layout == 0 || layout == 2 {
+        if layout == 0 || layout == 2 || selectedSlot != nil {
             if target == previousCue { cue = target }
             previousCue = target
         } else { previousCue = .waiting }

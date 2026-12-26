@@ -76,8 +76,8 @@ private actor ScreenReader {
     private(set) var lastHand = ""
     private(set) var reserveRead = -1
     private func updateIsland(_ coach:RoyaleCoach) {
-        let fresh = -coach.lastFrame.timeIntervalSinceNow <= 0.35
-        let visible = fresh && (coach.layout == 0 || coach.layout == 2)
+        let fresh = -coach.lastFrame.timeIntervalSinceNow <= 2.0
+        let visible = fresh && (0..<4).contains(coach.layout)
         let active = taps.armed && visible
         let message = !fresh ? "Waiting for fresh frames" :
             (arenaStatus.isEmpty ? (visible ? "Watching" : "Looking for arena") : arenaStatus)
@@ -357,7 +357,7 @@ private actor ScreenReader {
                 }
                 if coach.lastFrame > prior {
                     scanCount += 1
-                    if let reading = coach.cachedRead, reading.elixir >= 0, coach.layout == 0 || coach.layout == 2 || match.phase == .loading {
+                    if let reading = coach.cachedRead, reading.elixir >= 0, (0..<4).contains(coach.layout) || match.phase == .loading {
                         if reserveRead != reading.elixir { reserveRead = reading.elixir }
                         let hand = reading.hand.map { $0?.name ?? "?" }.joined(separator:"  ·  ")
                         if lastHand != hand { lastHand = hand }
@@ -375,12 +375,12 @@ private actor ScreenReader {
                 if match.phase != .idle {
                     let meter = coach.cachedRead?.elixir ?? -1
                     let ready = meter >= 0 && (coach.cachedRead?.hand.contains(where: { $0 != nil }) ?? false)
-                    switch match.tick(now:Date(),stamp:coach.lastFrame,code:coach.layout,ready:ready) {
+                    switch match.tick(now:Date(),stamp:coach.lastFrame,code:coach.layout,ready:ready,raised:coach.selectedSlot != nil) {
                     case .wait:
                         if match.phase != .results {
                             let age = -coach.lastFrame.timeIntervalSinceNow
                             let known = coach.cachedRead?.hand.compactMap { $0 }.count ?? 0
-                            if age > 0.35 { arenaStatus = "Paused · waiting for a fresh portrait frame" }
+                            if age > 2.0 { arenaStatus = "Paused · waiting for a fresh portrait frame" }
                             else if coach.layout < 0 { arenaStatus = "Checking arena · " + String(known) + "/4 cards · " + (meter < 0 ? "meter unclear" : String(meter) + " elixir") }
                             else if coach.layout >= 4 || coach.layout % 2 == 1 { arenaStatus = PracticeTaps.label(coach.layout) }
                             else if meter < 0 { arenaStatus = "Arena found · meter unclear" }
