@@ -31,14 +31,14 @@ struct RoyaleSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("View-only for all modes",isOn:$enabled)
+                Toggle("View-only for OpenAI and regular voice",isOn:$enabled)
                 if enabled {
                     Toggle("Faster moving frames",isOn:$deck.fast)
                     Text("Faster sampling can use more battery and data. In a live session, Skydive still shares your screen and microphone with OpenAI. Phone commands are blocked for the whole session.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             } footer: {
-                Text("View-only disables practice taps. Calibrate your hand and meter below.")
+                Text("Royale Coach runs separately. Calibrate your hand and meter below.")
             }
             Section("Placement guide") {
                 Text("Cyan marks the suggested card. Yellow marks one possible deployment. Only the replay image is marked. During a session, hold the Dynamic Island to see a small map.")

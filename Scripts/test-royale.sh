@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Check every screen, including the app lifecycle callback outside the coach.
+if grep -En 'allowTaps|spokenTips|crownline[.](auto|tips)|Allow automatic taps|Speak automatic tips' Examples/CellUseDemo/*.swift; then
+    echo "Unexpected switch or saved preference for automatic coaching" >&2
+    exit 1
+fi
+echo "PASS: no coach switches or saved preference resets"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 cc -std=c11 -O2 -Wall -Wextra -Werror Scripts/test-royale.c Examples/CellUseDemo/RoyaleVision.c -o "$tmp/test-royale"

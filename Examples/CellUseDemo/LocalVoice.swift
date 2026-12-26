@@ -63,21 +63,12 @@ private actor ScreenReader {
     private(set) var plays = [String]()
     private(set) var snapshot = ""
     private var operation: Task<Void,Never>?
-    var spokenTips = UserDefaults.standard.object(forKey:"crownline.tips") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(spokenTips,forKey:"crownline.tips") }
-    }
     private var nextTip = Date.distantPast
     private var match = MatchLifecycle()
     private(set) var timing = ""
     private var fpsStart = Date()
     private var fpsBase = 0
     private var scanCount = 0
-    var allowTaps = UserDefaults.standard.object(forKey:"crownline.auto") as? Bool ?? true {
-        didSet {
-            UserDefaults.standard.set(allowTaps,forKey:"crownline.auto")
-            if !allowTaps { cancelMatch() }
-        }
-    }
     private(set) var arenaStatus = ""
     private(set) var lastPlays = [String]()
     private(set) var confirmedCount = 0
@@ -125,6 +116,7 @@ private actor ScreenReader {
         cancelMatch()
         running = true
         clearReport()
+        nextTip = .distantPast
         timing = ""
         fpsBase = model.receivedFrameCount
         fpsStart = Date()
@@ -192,18 +184,15 @@ private actor ScreenReader {
                 else if coaching {
                     switch words {
                     case "start battle","start a battle":
-                        guard allowTaps, model.backgrounded, !PracticeTaps.anchors.isEmpty,
-                              !UserDefaults.standard.bool(forKey:"practice.enabled") else {
-                            reply = "Enable practice taps first."
-                            break
-                        }
+                        guard model.backgrounded else { reply = "Open the game first."; break }
+                        guard !PracticeTaps.anchors.isEmpty else { reply = "Arena profiles missing."; break }
                         guard match.phase == .idle && !taps.armed else { continue }
                         requestedMenu = ""
                         menuUntil = .distantPast
                         // Speech pauses scanning. Inspect the newest image before choosing
                         // between an in-match takeover and a lobby button.
                         _ = await coach.scan(model,announce:false)
-                        guard !Task.isCancelled, model.backgrounded, allowTaps else { continue }
+                        guard !Task.isCancelled, model.backgrounded else { continue }
                         let inside = (coach.layout == 0 || coach.layout == 2) && -coach.lastFrame.timeIntervalSinceNow < 0.5
                         if !inside {
                             do {
@@ -211,7 +200,7 @@ private actor ScreenReader {
                                 guard result == "Button tapped." else { reply = result; break }
                             } catch { reply = "Battle button unavailable."; break }
                         }
-                        guard allowTaps && model.backgrounded else { continue }
+                        guard !Task.isCancelled, model.backgrounded else { continue }
                         coach = RoyaleCoach()
                         plays = []
                         snapshot = ""
@@ -221,11 +210,12 @@ private actor ScreenReader {
                         status = "Finding the arena"
                         continue
                     case "start playing","play my deck","play my golem deck","take over","phone auto":
-                        if allowTaps && model.backgrounded && !PracticeTaps.anchors.isEmpty && !UserDefaults.standard.bool(forKey:"practice.enabled") {
-                            match = MatchLifecycle()
-                            taps.arm()
-                            reply = "Auto on until cancelled."
-                        } else { reply = "Enable practice taps in the coach first." }
+                        guard model.backgrounded else { reply = "Open the game first."; break }
+                        guard !PracticeTaps.anchors.isEmpty else { reply = "Arena profiles missing."; break }
+                        match = MatchLifecycle()
+                        taps.arm()
+                        status = "Watching for a playable hand"
+                        continue
                     case "stop playing","stop tapping","pause","stop","phone cancel", "phone manual", "phone auto off":
                         match = MatchLifecycle()
                         taps.disarm()
@@ -250,7 +240,7 @@ private actor ScreenReader {
                     case "play two v two","play 2v2","play 2 versus 2","play 2v 2","play 2 v2","play two on two","play 2 v 2","play two versus two","quick match","finish battle","leave results","confirm","phone confirm","play again","open events":
                         match = MatchLifecycle()
                         taps.disarm()
-                        guard allowTaps && model.backgrounded else { reply = "Enable automatic taps first."; break }
+                        guard model.backgrounded else { reply = "Open the game first."; break }
                         do { reply = try await menu(words,model) }
                         catch { reply = "Menu unavailable." }
                     case "phone cycle": reply = coach.cycle
@@ -331,13 +321,7 @@ private actor ScreenReader {
             if !heard.isEmpty && -changed.timeIntervalSinceNow > 0.48 { break }
             guard coaching && model.backgrounded && !shouldPause() else { continue }
             if taps.armed && match.phase == .idle {
-                if let failure = taps.checkFeed(model) {
-                    arenaStatus = failure
-                    match = MatchLifecycle()
-                    callout = failure
-                    break
-                }
-                if !taps.ready { continue }
+                if !taps.freshFeed(model) { arenaStatus = taps.diagnostic; continue }
             }
             if Date() >= nextScan {
                 let fast = taps.armed || match.phase == .live
@@ -377,12 +361,6 @@ private actor ScreenReader {
                             else if known == 0 { arenaStatus = "Arena found · no matching cards" }
                             else if match.phase == .loading { arenaStatus = "Checking second arena frame" }
                         }
-                        if taps.armed, let failure = taps.checkFeed(model) {
-                            match = MatchLifecycle()
-                            arenaStatus = failure
-                            callout = failure
-                            break
-                        }
                         continue
                     case .begin:
                         taps.arm()
@@ -390,13 +368,7 @@ private actor ScreenReader {
                         arenaStatus = status
                         continue
                     case .play:
-                        if let failure = taps.checkFeed(model) {
-                            match = MatchLifecycle()
-                            arenaStatus = failure
-                            callout = failure
-                            break
-                        }
-                        if !taps.ready { arenaStatus = taps.diagnostic; continue }
+                        if !taps.freshFeed(model) { arenaStatus = taps.diagnostic; continue }
                     case .stop:
                         taps.disarm()
                         arenaStatus = "No verified arena or results. Taps off."
@@ -441,7 +413,7 @@ private actor ScreenReader {
                 plays = coach.history
                 // Never leave the frame loop to narrate. Keep automatic
                 // speech to fixed phrases that cannot issue voice commands.
-                if spokenTips && heard.isEmpty && !speaker.isSpeaking && Date() >= nextTip &&
+                if heard.isEmpty && !speaker.isSpeaking && Date() >= nextTip &&
                     (coach.layout == 0 || coach.layout == 2) {
                     let lane = coach.plan.danger
                     let phrase: String
@@ -469,7 +441,7 @@ private actor ScreenReader {
 
     private var requestedMenu = ""
     private func menu(_ words:String,_ model:ProbeModel,direct:Bool = false) async throws -> String {
-        guard !UserDefaults.standard.bool(forKey:"practice.enabled"), let device = model.session else { return "Phone control unavailable." }
+        guard !Task.isCancelled, let device = model.session else { return "Phone control unavailable." }
         if !direct && !words.hasSuffix("confirm") {
             requestedMenu = words
             menuUntil = Date().addingTimeInterval(15)
@@ -529,9 +501,8 @@ private actor ScreenReader {
                 action = .tap(x:Double(box.midX),y:1-Double(box.midY))
             }
             try await PhoneInputDelivery.deliver(action,settleVertical:true,contextIsValid:{
-                self.allowTaps && model.backgrounded && model.inputReady && model.session?.id == device.id &&
-                model.latestFrame?.metadata.orientation == .portrait && -frame.metadata.receivedAt.timeIntervalSinceNow < 1.35 &&
-                !UserDefaults.standard.bool(forKey:"practice.enabled")
+                !Task.isCancelled && model.backgrounded && model.inputReady && model.session?.id == device.id &&
+                model.latestFrame?.metadata.orientation == .portrait && -frame.metadata.receivedAt.timeIntervalSinceNow < 1.35
             },send:{ event in
                 try await device.command(CellUseRuntime.nativeCommand(event,width:frame.image.width,height:frame.image.height))
             })
@@ -605,8 +576,6 @@ struct LocalVoicePanel: View {
     let voice: LocalVoice
     let coaching: Bool
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var phase
-    @AppStorage("practice.enabled") private var locked = false
     private var battleReadout: some View {
         VStack(alignment:.leading,spacing:12) {
             HStack {
@@ -655,11 +624,9 @@ struct LocalVoicePanel: View {
                         battleReadout
                     }.listRowBackground(Color(red:0.16,green:0.12,blue:0.34))
                     Section("Private practice only") {
-                        Toggle("Allow automatic taps",isOn:Binding(get:{voice.allowTaps},set:{voice.allowTaps = $0}))
-                            .disabled(locked)
-
-                        if locked { Text("View-only is enabled in Clash Royale practice settings.") }
-                        Text("Taps and tips default to on. Your choices are saved. Say Start battle to play one match. Returning here ends control but keeps your settings. A recognized results screen closes automatically. Say Phone cancel to disarm. Return here before switching apps. Screen matching cannot distinguish a full-screen replay or confirm the active app.")
+                        Label("Automatic placement and voice tips",systemImage:"checkmark.circle.fill")
+                            .foregroundStyle(.mint)
+                        Text("Say Start battle in the lobby to play one match. Returning here pauses input. Say Stop playing before leaving the match or watching a replay. Screen matching cannot confirm which app is open.")
                     }
                     Section("Golem playbook") {
                         Text("Start playing · Defend left · Defend right · Stop playing")
@@ -668,7 +635,6 @@ struct LocalVoicePanel: View {
                         Text("A clear Victory or Defeat saves the result. Otherwise say We won or We lost. Confirmed card changes tune local preferences. No recording is saved.")
                     }
                     Section("Royale Coach") {
-                        Toggle("Speak automatic tips",isOn:Binding(get:{voice.spokenTips},set:{voice.spokenTips = $0}))
                         Text("Hold the Dynamic Island for a map of your half. The number is your card slot from left to right. Yellow marks a suggested spot. A dash means wait.")
                         Text("Switch to your replay. Say Phone coach to hear a tip. Red bar and enemy matches are estimates. Wait for tips to finish before speaking.")
                         if !voice.snapshot.isEmpty { Text(voice.snapshot) }
@@ -697,8 +663,6 @@ struct LocalVoicePanel: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { dismiss() }.disabled(voice.running) }
         }.preferredColorScheme(.dark).tint(.cyan).interactiveDismissDisabled(voice.running)
-            .onChange(of:phase) { _,new in
-                if new == .active && voice.running { voice.cancelMatch() }
-            }
+
     }
 }

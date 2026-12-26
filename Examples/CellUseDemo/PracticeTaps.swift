@@ -46,25 +46,17 @@ import DeviceHubMedia
         token = UUID()
     }
     private var processed = Date.distantPast
-    private var waitingSince: Date?
-    private(set) var ready = false
-    func checkFeed(_ model:ProbeModel) -> String? {
-        ready = false
-        let now = Date()
+    func freshFeed(_ model:ProbeModel) -> Bool {
         if let frame = model.latestFrame {
             let stamp = frame.metadata.receivedAt
-            let age = now.timeIntervalSince(stamp)
+            let age = Date().timeIntervalSince(stamp)
             if frame.metadata.orientation != .portrait { diagnostic = "Hold phone upright" }
             else if stamp <= processed { diagnostic = "Waiting for a new frame" }
             else if !(0...0.35).contains(age) { diagnostic = "Frame age " + String(Int(age * 1000)) + " ms" }
-            else { waitingSince = nil; ready = true; return nil }
+            else { return true }
         } else { diagnostic = "No screen frame" }
-        if waitingSince == nil { waitingSince = now }
-        if let start = waitingSince {
-            if now.timeIntervalSince(start) > 0.75 { previous = .waiting }
-            if now.timeIntervalSince(start) >= 12 { disarm(); return diagnostic + ". Taps off." }
-        }
-        return nil
+        previous = .waiting
+        return false
     }
     func arm() {
         pendingPlay = nil
@@ -76,7 +68,6 @@ import DeviceHubMedia
         confirmed = nil
         placementMS = 0
         processed = Date()
-        waitingSince = nil
         disarm()
         armed = true
         profile = -1
@@ -139,22 +130,22 @@ import DeviceHubMedia
     func step(_ model:ProbeModel, coach:RoyaleCoach, cancelled: @MainActor () -> Bool = { false }) async -> String? {
         guard armed else { return nil }
         let sessionToken = token
-        guard let device = model.session, model.backgrounded, model.inputReady,
-              let renderer = coach.renderer, !UserDefaults.standard.bool(forKey:"practice.enabled") else {
-            disarm()
-            return "Taps off."
+        guard model.backgrounded, let device = model.session, model.inputReady,
+              let renderer = coach.renderer else {
+            previous = .waiting
+            diagnostic = "Paused · waiting for phone control"
+            return nil
         }
         let cue = coach.cue
         let deck = coach.deck
         func valid(_ stamp:Date) -> Bool {
             !Task.isCancelled && !cancelled() && self.armed && self.token == sessionToken && model.backgrounded &&
             model.session?.id == device.id && model.inputReady && model.latestFrame?.metadata.orientation == .portrait &&
-            (0...0.35).contains(-stamp.timeIntervalSinceNow) && !UserDefaults.standard.bool(forKey:"practice.enabled")
+            (0...0.35).contains(-stamp.timeIntervalSinceNow)
         }
         guard let frame = model.latestFrame, frame.metadata.generation.rawValue == device.id.rawValue, valid(frame.metadata.receivedAt) else { return nil }
         guard frame.metadata.receivedAt > processed else { return nil }
         processed = frame.metadata.receivedAt
-        waitingSince = nil
         let same = processed == coach.lastFrame
         let prepared: PreparedScreen?
         if same { prepared = coach.cachedScreen }

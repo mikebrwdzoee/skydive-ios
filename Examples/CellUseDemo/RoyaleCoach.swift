@@ -175,6 +175,11 @@ struct RoyaleCoach {
         cue = .waiting
         guard model.backgrounded, let f = model.latestFrame, f.metadata.orientation == .portrait,
               f.metadata.receivedAt > lastFrame, -f.metadata.receivedAt.timeIntervalSinceNow < 1 else { return nil }
+        // After any interruption require a second matching decision before input.
+        if f.metadata.receivedAt.timeIntervalSince(lastFrame) > 0.75 {
+            previousCue = .waiting
+            previous = 0
+        }
         lastFrame = f.metadata.receivedAt
         let image = f.image
         let height = 2 * Int((360 * Double(image.height) / Double(image.width)).rounded())

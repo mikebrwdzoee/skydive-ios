@@ -71,7 +71,7 @@ struct GlideHome: View {
         return canStart ? "Ready to connect?" : "Connect this iPhone"
     }
     private var subtitle: String {
-        if coachMode && !live.active && !account.busy && reconnect == nil { return "Start a session and say “Start battle” in the lobby." }
+        if coachMode && !live.active && !account.busy && reconnect == nil { return "Automatic placement and voice tips are included. Say “Start battle” in the lobby." }
         if reconnect != nil { return "Keep your iPhone upright while Crownline connects." }
         if let issue = live.issue { return issue.hint }
         if live.active { return live.quietInput || live.paused ? live.message : live.note?.text ?? live.message }
@@ -228,7 +228,7 @@ struct GlideHome: View {
                         }.accessibilityLabel("Settings")
                         .padding(.top,14).disabled(live.active || account.busy || reconnect != nil)
                     }
-                if practiceEnabled {
+                if practiceEnabled && !coachMode {
                     Label("Replay practice · View only",systemImage:"eye")
                         .font(.caption.bold()).foregroundStyle(.secondary).padding(.top,6)
                 }
@@ -414,7 +414,7 @@ struct GlideHome: View {
             if phase == .background { reconnect?.cancel(); live.background(true) }
             if phase == .active { account.restoreIfNeeded(); live.background(false) }
             model.sceneChanged(isBackground:phase == .background, streamingAudio:live.streaming || localVoice.running)
-            if phase == .active { localVoice.allowTaps = false; handleShortcut() }
+            if phase == .active { handleShortcut() }
         }
     }
 }
