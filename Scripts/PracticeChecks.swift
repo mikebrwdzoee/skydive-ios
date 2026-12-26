@@ -213,6 +213,34 @@ import CoreVideo
         precondition(choice([bow,electro,melee,pump]).slot == 1)
         print("PASS: pump, weak tower targeting, late escort and health-aware early interception")
         let eight = [tank,rider,bow,melee,pump,barrel,spell,electro]
+        for witchLane in 1...2 {
+            let opposite = 3-witchLane
+            plan = PushPlan()
+            plan.weights = [:]
+            plan.badgeCounts = [3,3]
+            var kinds = [PushPlan.skeletons,PushPlan.skeletons]
+            kinds[witchLane-1] = PushPlan.witch
+            plan.observe(3 | (3 << 16) | (opposite << 12),kinds:kinds,at:now)
+            precondition(plan.defenseSide(3) == witchLane)
+            let answer = choice([bow,electro,barrel,tank],PushPlan.witch)
+            precondition(answer.slot == 2 && (answer.x < 0.5) == (witchLane == 1))
+            plan.observe(3,kinds:[PushPlan.skeletons,PushPlan.skeletons],at:now.addingTimeInterval(0.4))
+            precondition(plan.types[witchLane-1] == PushPlan.witch)
+            plan = PushPlan()
+            plan.badgeCounts = [3,3]
+            plan.observe(opposite | (opposite << 16),kinds:[7,7],at:now)
+            precondition(choice([electro,barrel,bow],7).slot == 2)
+            precondition(choice([electro,tank,pump],7) == .waiting)
+            precondition(choice([electro,bow],0).slot == 2)
+        }
+        let ground = PracticeCard(name:"Spirit Empress",cost:3,role:1,feature:[])
+        plan = PushPlan()
+        plan.observe(0x2a6802,kinds:[0,PushPlan.witch],at:now)
+        let actual = PracticeReading(features:[],hand:[bow,pump,ground,tank],elixir:3,tip:nil)
+        let cover = deck.cue(actual,lanes:2,threat:PushPlan.witch,plan:plan)
+        precondition(cover.name == "Archers" && cover.x > 0.5)
+        precondition(choice([ground],1) == .waiting)
+        print("PASS: mirrored Witch priority, cheap Skeleton defense, ground form and 3-elixir right defense")
         var charge = PushPlan()
         charge.observe(2,kinds:[0,1],at:now)
         for amount in 3...5 {

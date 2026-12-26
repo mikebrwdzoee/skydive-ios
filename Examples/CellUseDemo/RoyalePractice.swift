@@ -9,6 +9,7 @@ struct PracticeCard: Codable, Identifiable, Equatable, Sendable {
     var feature: [UInt8]
     var alternate: [UInt8]?
     var dimmed: [UInt8]?
+    var ground: [UInt8]?
     var dimmedForms: [[UInt8]]?
 }
 
@@ -46,6 +47,7 @@ struct PracticeDeck: Codable, Equatable, Sendable {
             if let sample = defaults.first(where: { $0.name.lowercased() == card.name.lowercased() }) {
                 if card.alternate == nil { merged.cards[i].alternate = sample.alternate }
                 if card.dimmed == nil { merged.cards[i].dimmed = sample.dimmed }
+                if card.ground == nil { merged.cards[i].ground = sample.ground }
                 if card.dimmedForms == nil { merged.cards[i].dimmedForms = sample.dimmedForms }
             }
         }
@@ -100,7 +102,18 @@ struct PracticeDeck: Codable, Equatable, Sendable {
                 }
                 if candidates.count == 1, let i = candidates.first { match = i }
             }
-            hand.append(cards.indices.contains(match) ? cards[match] : nil)
+            // The Empress changes cost and targets with her portrait.
+            // Keep the same deck ID so a form change is not a confirmed play.
+            if match < 0 && ok, var unit = cards.first(where: { $0.ground?.count == 144 }),
+               let ground = unit.ground, royale_match(bytes,ground,1) == 0 {
+                unit.name = "Spirit Empress"
+                unit.cost = 3
+                unit.feature = ground
+                unit.alternate = nil
+                hand.append(unit)
+            } else {
+                hand.append(cards.indices.contains(match) ? cards[match] : nil)
+            }
         }
         // Avoid reporting the same reference twice when portraits are ambiguous.
         let ids = hand.compactMap { $0?.id }

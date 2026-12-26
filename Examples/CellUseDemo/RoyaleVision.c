@@ -292,6 +292,9 @@ int royale_track(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int coun
             if (y>=h*295/1000) {
                 if (seen & (1<<lane)) mask|=1<<(16+lane);
                 seen|=1<<lane;
+                // Sample masks leave bits 10...15 free in each lane.
+                // Count distinct badges, never additional rows of a health bar.
+                if(perLane && details) perLane[lane]+=1<<10;
             }
             if (count && budget>0) {
                 budget--;

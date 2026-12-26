@@ -124,6 +124,8 @@ struct RoyaleCoach {
     private var contact = Date.distantPast
     private static func classify(_ name:String) -> Int32 {
         let n = name.lowercased()
+        if n == "witch" { return PushPlan.witch }
+        if n == "skeletons" { return PushPlan.skeletons }
         if ["hog","hog rider","hogrider"].contains(n) { return 5 }
         if ["skeleton barrel","balloon","dragon","minion","hound","bats","phoenix","flying","mega minion","lavahound","skeleton dragons"].contains(where:{n.contains($0)}) { return 1 }
         if ["ranged support","ranged group","princess","little prince","dart goblin","goblinstein","spirit empress","witch"].contains(n) { return 4 }
@@ -225,9 +227,12 @@ struct RoyaleCoach {
         visibleLanes = (mask & 3) | ((mask >> 10) & 3)
         var kinds: [Int32] = [0,0]
         for side in 0..<2 {
+            plan.badgeCounts[side] = (Int(sides[side]) >> 10) & 63
             for i in samples.indices where Int(sides[side]) & (RivalSample.flag(i)) != 0 {
                 let kind = Self.classify(samples[i].name)
-                if kind == 1 || (kinds[side] != 1 && (kind == 5 || kinds[side] == 0)) { kinds[side] = kind }
+                if kind == 1 || (kinds[side] != 1 && (kind == 5 ||
+                    (kind == PushPlan.witch && kinds[side] != 5) ||
+                    kinds[side] == 0 || kinds[side] == PushPlan.skeletons)) { kinds[side] = kind }
             }
         }
         plan.solo = layout == 0 || layout == 1

@@ -27,6 +27,7 @@ int royale_priority(int cost,int role,int kind,int elixir,int reserve,int focus,
 // 0...100 estimated remaining bar, -1 when the tower HUD is missing.
 int royale_health(const uint8_t *p,int w,int h,int s,int index,int duo);
 
+// With details, perLane bits 10...15 count nearby badges in that lane.
 // details: leading left/right badge height in thousandths, then left/right HP percent (-1 unknown).
 int royale_track(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count,int32_t *perLane,int32_t *details);
 

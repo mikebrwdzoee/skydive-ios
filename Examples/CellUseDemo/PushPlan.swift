@@ -48,6 +48,11 @@ struct PushPlan {
     var close = 0
     var deep = 0
     var groups = 0
+    var badgeCounts = [0,0]
+    static let witch:Int32 = 6
+    static let skeletons:Int32 = 7
+    // Retain the summoner through brief occlusion by spawned units.
+    private var witchUntil = [Date.distantPast,Date.distantPast]
     var electroUntil = [Date.distantPast,Date.distantPast]
     var clearSince: Date?
     var startTime: Date?
@@ -88,9 +93,13 @@ struct PushPlan {
             if incoming & bit != 0 { seenUntil[i] = time.addingTimeInterval(0.85) }
             if time < farUntil[i] { far |= bit }
             if time < seenUntil[i] { danger |= bit }
-            if kinds[i] != 0 {
+            if kinds[i] == Self.witch { witchUntil[i] = time.addingTimeInterval(1.6) }
+            if time < witchUntil[i] && (kinds[i] == Self.skeletons || kinds[i] == 0) {
+                types[i] = Self.witch
+                knownUntil[i] = witchUntil[i]
+            } else if kinds[i] != 0 {
                 types[i] = kinds[i]
-                knownUntil[i] = time.addingTimeInterval(3)
+                knownUntil[i] = time.addingTimeInterval(kinds[i] == Self.witch ? 1.6 : 3)
             } else if time >= knownUntil[i] { types[i] = 0 }
             if bit == calledHog && time < callUntil && types[i] != 1 { types[i] = 5 }
         }
@@ -110,6 +119,11 @@ struct PushPlan {
         if mask == 3 {
             let now = Date()
             if (covered[0] > now) != (covered[1] > now) { return covered[0] > now ? 2 : 1 }
+            for i in 0..<2 where types[i] == Self.witch {
+                let other = 1-i
+                if types[other] == Self.skeletons && badgeCounts[other] <= 3 { return i+1 }
+                if types[other] == 0 && badgeCounts[other] <= 3 && deep & (1 << other) == 0 { return i+1 }
+            }
             if deep == 1 || deep == 2 { return deep }
             if close == 1 || close == 2 { return close }
             if rushing == 1 || rushing == 2 { return rushing }
