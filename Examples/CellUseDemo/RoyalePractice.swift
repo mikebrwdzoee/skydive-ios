@@ -37,7 +37,16 @@ struct PracticeDeck: Codable, Equatable, Sendable {
                   roles.indices.contains($0.role) && !$0.name.isEmpty && $0.name.count <= 24 }),
               (0...10).contains(deck.reserve), (1...3).contains(deck.intent) else { return Self.preset() }
         if deck.cards.isEmpty && deck.points == Self().points { return Self.preset() }
-        return deck
+        // Supply newly bundled dimmed portraits without replacing user samples.
+        let defaults = Self.preset().cards
+        var merged = deck
+        for (i,card) in deck.cards.enumerated() where card.alternate == nil {
+            if let sample = defaults.first(where: { $0.name.lowercased() == card.name.lowercased() }),
+               let alternate = sample.alternate, alternate.count == 144 {
+                merged.cards[i].alternate = alternate
+            }
+        }
+        return merged
     }
 
     func save() {

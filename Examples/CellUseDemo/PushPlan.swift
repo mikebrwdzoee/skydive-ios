@@ -83,7 +83,7 @@ struct PushPlan {
         for i in 0..<2 {
             let bit = 1 << i
             if (raw >> 14) & bit != 0 { farUntil[i] = time.addingTimeInterval(1.1) }
-            if incoming & bit != 0 { seenUntil[i] = time.addingTimeInterval(1.25) }
+            if incoming & bit != 0 { seenUntil[i] = time.addingTimeInterval(0.85) }
             if time < farUntil[i] { far |= bit }
             if time < seenUntil[i] { danger |= bit }
             if kinds[i] != 0 {
