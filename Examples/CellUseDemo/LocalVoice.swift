@@ -26,6 +26,7 @@ private final class LocalMic: @unchecked Sendable {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
+        request.contextualStrings = ["start battle", "stop playing", "phone stop", "defend left", "defend right"]
         select(request)
         return recognizer.recognitionTask(with: request) { result, error in
             let value = result?.bestTranscription.formattedString ?? ""
@@ -286,7 +287,7 @@ private actor ScreenReader {
             if finished || Date() >= until { break }
             if !heard.isEmpty && -changed.timeIntervalSinceNow > 0.48 { break }
             guard coaching && model.backgrounded && heard.isEmpty else { continue }
-            if taps.armed {
+            if taps.armed && match.phase == .idle {
                 if let failure = taps.checkFeed(model) {
                     arenaStatus = failure
                     match = MatchLifecycle()
@@ -315,13 +316,31 @@ private actor ScreenReader {
                     let meter = coach.cachedRead?.elixir ?? -1
                     let ready = meter >= 0 && (coach.cachedRead?.hand.contains(where: { $0 != nil }) ?? false)
                     switch match.tick(now:Date(),stamp:coach.lastFrame,code:coach.layout,ready:ready) {
-                    case .wait: continue
+                    case .wait:
+                        if taps.armed, let failure = taps.checkFeed(model) {
+                            match = MatchLifecycle()
+                            arenaStatus = failure
+                            callout = failure
+                            break
+                        }
+                        continue
+                    case .recheck:
+                        taps.disarm()
+                        arenaStatus = "Waiting for opening animation"
+                        continue
                     case .begin:
                         taps.arm()
                         status = "Playing one match"
                         arenaStatus = status
                         continue
-                    case .play: break
+                    case .play:
+                        if let failure = taps.checkFeed(model) {
+                            match = MatchLifecycle()
+                            arenaStatus = failure
+                            callout = failure
+                            break
+                        }
+                        if !taps.ready { continue }
                     case .stop:
                         taps.disarm()
                         arenaStatus = "No verified arena or results. Taps off."

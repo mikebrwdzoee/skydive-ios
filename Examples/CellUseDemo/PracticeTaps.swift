@@ -43,7 +43,7 @@ import DeviceHubMedia
             if frame.metadata.orientation != .portrait { diagnostic = "Hold phone upright" }
             else if stamp <= processed { diagnostic = "Waiting for a new frame" }
             else if !(0...0.35).contains(age) { diagnostic = "Frame age " + String(Int(age * 1000)) + " ms" }
-            else { ready = true; return nil }
+            else { waitingSince = nil; ready = true; return nil }
         } else { diagnostic = "No screen frame" }
         if waitingSince == nil { waitingSince = now }
         if let start = waitingSince {
