@@ -79,6 +79,16 @@ struct PushPlan {
     var outside = 0
     var solo = false
     var barrelSide = 0
+    var landingX = 0
+    var landingY = 130
+    var rollPosition:(Double,Double) {
+        let center = barrelSide == 1 ? 20 : 76
+        let x = abs(landingX-center) <= 3 || landingX == 0 ? center : landingX
+        // Start roughly two tiles behind the estimated impact so the
+        // 4.5-tile roll sweeps through the landing and the approach.
+        let y = abs(landingY-130) <= 5 ? 130 : landingY
+        return (min(0.9,max(0.1,Double(x)/96)),min(0.74,Double(y+12)/208))
+    }
     var impact = Date.distantPast
     var barrelCooldown = Date.distantPast
     var towerRoll:Int {

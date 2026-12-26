@@ -40,5 +40,5 @@ int royale_menu(const uint8_t *p,int w,int h,int stride);
 int royale_deck(const uint8_t *p,int w,int h,int stride,const uint8_t *bank,int count,int32_t *slots);
 
 // Previous downsampled RGB frame, followed by the last tracked position.
-#define ROYALE_FLIGHT_WORDS 13830
+#define ROYALE_FLIGHT_WORDS 13839
 int royale_flight(const uint8_t *p,int w,int h,int stride,int32_t *state,int ms);

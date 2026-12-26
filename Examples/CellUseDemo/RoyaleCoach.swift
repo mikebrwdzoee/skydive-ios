@@ -161,9 +161,13 @@ struct RoyaleCoach {
         motionStamp = lastFrame
         let side = royale_flight(p,Int32(CVPixelBufferGetWidth(pixel)),Int32(CVPixelBufferGetHeight(pixel)),
                                  Int32(CVPixelBufferGetBytesPerRow(pixel)),&motion,Int32(min(1000,max(0,dt*1000))))
-        if side != 0 && lastFrame >= plan.barrelCooldown && plan.towerRoll == 0 {
+        if side != 0 && lastFrame >= plan.barrelCooldown &&
+            (plan.towerRoll == 0 || (plan.barrelSide == Int(side) && plan.impact > lastFrame)) {
             plan.barrelSide = Int(side)
-            plan.impact = lastFrame.addingTimeInterval(Double(motion.last ?? 0)/1000)
+            let base = motion.count - 15
+            plan.landingX = Int(motion[base+8])
+            plan.landingY = Int(motion[base+9])
+            plan.impact = lastFrame.addingTimeInterval(Double(motion[base+5])/1000)
         }
     }
     var lastFrame = Date.distantPast
@@ -280,6 +284,8 @@ struct RoyaleCoach {
             for i in 0..<2 where kinds[i] == PushPlan.goblins && plan.badgeCounts[i] >= 2 &&
                 details.count == 4 && (565...665).contains(details[i]) {
                 plan.impact = lastFrame
+                plan.landingX = 0
+                plan.landingY = min(144,Int(details[i])*208/1000+4)
                 plan.barrelSide = i+1
                 visibleLanes |= i+1
                 break

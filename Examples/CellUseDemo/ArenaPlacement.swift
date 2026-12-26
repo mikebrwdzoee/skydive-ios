@@ -10,8 +10,8 @@ extension PracticeDeck {
         if roll != 0, let slot = reading.hand.firstIndex(where: { $0?.name.lowercased() == "barbarian barrel" }),
            let card = reading.hand[slot] {
             guard reading.elixir >= card.cost else { return .waiting }
-            return ArenaCue(slot:slot+1,name:card.name,x:(roll == 1 ? 149.0 : 560.0)/709,
-                            y:1085.0/1536,location:roll == 1 ? "Left tower roll" : "Right tower roll")
+            let (x,y) = plan.rollPosition
+            return ArenaCue(slot:slot+1,name:card.name,x:x,y:y,location:roll == 1 ? "Left tower roll" : "Right tower roll")
         }
         let lanes = (lanes & 3) | plan.danger
         let defense = lanes != 0 || plan.lane != 0
@@ -74,7 +74,7 @@ extension PracticeDeck {
                 if score > best { best = score; index = i }
                 continue
             }
-            if defense && threat == 0 && (n == "electro dragon" || n == "barbarian barrel" || n == "tornado") { continue }
+            if defense && threat == 0 && ((n == "electro dragon" && !(charging && plan.health[side-1] > 24)) || n == "barbarian barrel" || n == "tornado") { continue }
             if defense && threat == PushPlan.ranged && (n == "barbarian barrel" || n == "tornado") { continue }
             if n == "tornado" || n == "barbarian barrel" {
                 guard defense && nearby else { continue }

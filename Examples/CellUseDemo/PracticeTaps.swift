@@ -159,7 +159,7 @@ import DeviceHubMedia
         let wanted = target.slot == slot+1 && current?.name == target.name &&
             (0.48...0.74).contains(target.y) && (0.1...0.9).contains(target.x) &&
             (spell ? coach.visibleLanes & lane != 0 : boundary)
-        let towerRoll = name == "barbarian barrel" && coach.plan.towerRoll == lane && target.y > 0.67
+        let towerRoll = name == "barbarian barrel" && coach.plan.towerRoll == lane && target.location.hasSuffix("tower roll")
         if wanted && towerRoll && coach.plan.impact.timeIntervalSinceNow > 0.38 {
             diagnostic = "Barrel ready · waiting for landing"
             return nil

@@ -281,6 +281,12 @@ import CoreVideo
             plan.impact = Date().addingTimeInterval(0.25)
             let roll = choice([tank,spell,barrel,electro])
             precondition(roll.slot == 3 && (roll.x < 0.5) == (opposite == 1) && roll.y > 0.68)
+            plan.landingX = opposite == 1 ? 13 : 83
+            plan.landingY = 144
+            let deepRoll = choice([tank,spell,barrel,electro])
+            precondition(deepRoll.y > roll.y && abs(deepRoll.x-0.5) > abs(roll.x-0.5))
+            plan.landingY = 116
+            precondition(choice([tank,spell,barrel,electro]).y < roll.y)
             plan.played(roll.name,lane:opposite,context:"defense-12")
             precondition(plan.towerRoll == 0)
             plan = PushPlan()

@@ -69,23 +69,34 @@ static void test_deck(void) {
 }
 static void flight(void) {
  static int32_t state[ROYALE_FLIGHT_WORDS];
- for(int direction=-1;direction<=1;direction+=2) {
+ const int targets[][2]={{20,130},{76,130},{20,144},{76,116},{13,130},{82,130},{48,130},{20,96}};
+ for(int caseID=0;caseID<8;caseID++){
+  int endX=targets[caseID][0],endY=targets[caseID][1];
   memset(state,0,sizeof state);
   memset(img,0,sizeof img);
   int hit=0;
-  for(int t=0;t<10;t++) {
+  for(int t=2;t<12;t++) {
    memset(img,0,sizeof img);
-   int x=48+direction*(10+2*t),y=48+9*t;
+   double fraction=t/12.0;
+   int x=(int)(48.5+(endX-48)*fraction);
+   int y=(int)(34.5+(endY-128)*fraction+94*fraction*fraction);
    for(int j=-5;j<=5;j++) for(int i=-5;i<=5;i++){
     if(i*i+j*j>25) continue;
     uint8_t *q=img[(y+j)*H/208][(x+i)*W/96];
     q[0]=55;q[1]=abs(i)==3?65:110;q[2]=abs(i)==3?68:183;
    }
    int side=royale_flight(&img[0][0][0],W,H,W*4,state,120);
-   if(direction==0 || t<3) assert(side==0);
-   if(side){assert(side==(direction<0?1:2));hit++;}
+   if(caseID>=6 || t<4) assert(side==0);
+   if(side){
+    assert(side==(endX<48?1:2));
+    int *meta=state+96*144;
+    if(caseID==2) assert(meta[9]>135);
+    if(caseID==3) assert(meta[9]<125);
+    if(caseID==4 || caseID==5) assert(abs(meta[8]-48)>31);
+    hit++;
+   }
   }
-  assert(direction==0 || hit>0);
+  assert(caseID>=6 || hit>0);
   assert(!royale_flight(&img[0][0][0],W,H,W*4,state,500));
  }
  memset(img,0,sizeof img);
