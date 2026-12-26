@@ -15,7 +15,13 @@ extension PracticeDeck {
         let follow = !defense && plan.hasFront
         let focus = defense ? 1 : (reading.elixir >= 8 ? 2 : intent)
         let cards = reading.hand
-        if defense && plan.covered[side-1] > Date() { return .waiting }
+        let hog = defense && threat == 5 && plan.solo && lanes == side && plan.groups & side == 0
+        let canPull = hog && reading.elixir >= 3 && cards.contains { $0?.name.lowercased() == "tornado" }
+        let approaching = plan.towerApproach & side != 0
+        if defense && plan.covered[side-1] > Date() && !(canPull && approaching) { return .waiting }
+        if canPull && !approaching && plan.deep & side == 0 { return .waiting }
+        let cycle = hog && !canPull && plan.nextTornado && reading.elixir >= 5 &&
+            !approaching && plan.deep & side == 0 && plan.cycledUntil <= Date()
         let behind = plan.hasFront && side == plan.frontLane
         let earlyTank = behind && plan.supporting && plan.frontAge < 5.5
         if follow && (earlyTank || plan.frontAge < 1.6) { return .waiting }
@@ -35,7 +41,9 @@ extension PracticeDeck {
             let n = candidate.name.lowercased()
             if candidate.cost > reading.elixir { continue }
             if n == "tornado" || n == "barbarian barrel" {
-                guard defense && nearby else { continue }
+                guard defense && (nearby || cycle) else { continue }
+                if canPull && approaching && n == "tornado" { index = i; break }
+                if cycle && n == "barbarian barrel" { index = i; break }
                 let tornado = n == "tornado"
                 if !tornado && threat == 1 { continue }
                 if !tornado && threat == 0 && !crowd && !urgent { continue }
@@ -57,11 +65,13 @@ extension PracticeDeck {
                 guard (1...3).contains(kind) else { continue }
                 if kind == 1 && (threat == 1 || (threat == 0 && !urgent && plan.lane == 0) || (!nearby && plan.lane == 0)) { continue }
                 let value: Int32
-                if kind == 1 { value = threat == 2 || threat == 4 ? 100 : 34 }
+                if kind == 1 { value = threat == 2 || threat == 4 || threat == 5 ? 100 : 34 }
                 else if kind == 3 { value = crowd || threat == 2 || threat == 3 ? 108 : 85 }
                 else if n.contains("archer") { value = 95 }
                 else { value = 78 }
-                if value > best { best = value; index = i }
+                let learned = plan.bonus(n,true,threat)
+                let adjusted = value + max(-4,min(4,learned))
+                if adjusted > best { best = adjusted; index = i }
                 continue
             }
             if kind == 5 && (plan.pumpUntil > Date() || !plan.towers.canPump || (plan.towers.behind && reading.elixir < 9)) { continue }
@@ -94,7 +104,13 @@ extension PracticeDeck {
         let rearX:Double = clearOfPump ? (right ? 466 : 243) : (right ? 539 : 170)
         let point: (Double,Double,String)
 
-        if name == "tornado" {
+        if name == "tornado" && canPull && approaching {
+            // RoyaleAPI's 18-column grid, calibrated to the solo arena.
+            // I22 / J22 on the normal path, H25 / K25 on the outside.
+            let wide = plan.outside & side != 0
+            point = wide ? (right ? 410 : 299,1010,lane + " outside King pull") :
+                           (right ? 373 : 336,920,lane + " King pull")
+        } else if name == "tornado" {
             point = (right ? 448 : 261,urgent ? 875 : 766,lane + " pull toward center")
         } else if name == "barbarian barrel" {
             point = (right ? 554 : 155,urgent ? 887 : 828,lane + " roll along lane")

@@ -15,6 +15,13 @@ struct PushPlan {
     var close = 0
     var deep = 0
     var groups = 0
+    var towerApproach = 0
+    var outside = 0
+    var solo = false
+    var nextTornado = false
+    var calledHog = 0
+    var callUntil = Date.distantPast
+    var cycledUntil = Date.distantPast
     var types: [Int32] = [0,0]
     private var seenUntil = [Date.distantPast,Date.distantPast]
     private var knownUntil = [Date.distantPast,Date.distantPast]
@@ -30,6 +37,8 @@ struct PushPlan {
         close = near
         deep = (raw >> 12) & 3
         groups = (raw >> 16) & 3
+        towerApproach = (raw >> 18) & 3
+        outside = (raw >> 20) & 3
         far = 0
         danger = 0
         for i in 0..<2 {
@@ -42,6 +51,7 @@ struct PushPlan {
                 types[i] = kinds[i]
                 knownUntil[i] = time.addingTimeInterval(3)
             } else if time >= knownUntil[i] { types[i] = 0 }
+            if bit == calledHog && time < callUntil && types[i] != 1 { types[i] = 5 }
         }
     }
     var defenseUntil = Date.distantPast
@@ -93,6 +103,9 @@ struct PushPlan {
             supportCount = 0
         } else if context.hasPrefix("support-") {
             supportCount += 1
+        }
+        if context == "defense-5" && card == "barbarian barrel" {
+            cycledUntil = now.addingTimeInterval(3)
         }
         if context.hasPrefix("defense-") {
             covered[lane-1] = now.addingTimeInterval(deep & lane != 0 ? 1.25 : 2.4)

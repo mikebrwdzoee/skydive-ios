@@ -17,6 +17,22 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
         return items
     }
 
+    private static let tornadoPreview: [UInt8] = {
+        guard let file = Bundle.main.url(forResource:"ArenaNext",withExtension:"bin"),
+              let bytes = try? Data(contentsOf:file), bytes.count == 144 else { return [] }
+        return Array(bytes)
+    }()
+    static func tornadoNext(_ screen: PreparedScreen) -> Bool {
+        let pixel = screen.buffer
+        guard !tornadoPreview.isEmpty, CVPixelBufferGetPixelFormatType(pixel) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(pixel,.readOnly) == kCVReturnSuccess else { return false }
+        defer { CVPixelBufferUnlockBaseAddress(pixel,.readOnly) }
+        guard let data = CVPixelBufferGetBaseAddress(pixel)?.assumingMemoryBound(to:UInt8.self) else { return false }
+        var bytes = [UInt8](repeating:0,count:144)
+        guard royale_sample(data,Int32(CVPixelBufferGetWidth(pixel)),Int32(CVPixelBufferGetHeight(pixel)),
+            Int32(CVPixelBufferGetBytesPerRow(pixel)),66.0/709,1450.0/1536,0.05,&bytes) else { return false }
+        return royale_match(bytes,tornadoPreview,1) == 0
+    }
     static func inspect(_ screen:PreparedScreen, samples:[Self], center:CGPoint? = nil) -> (Int,[UInt8],[Int32]) {
         let p = screen.buffer
         guard CVPixelBufferGetPixelFormatType(p) == kCVPixelFormatType_32BGRA,
@@ -84,6 +100,7 @@ struct RoyaleCoach {
     private var contact = Date.distantPast
     private static func classify(_ name:String) -> Int32 {
         let n = name.lowercased()
+        if ["hog","hog rider","hogrider"].contains(n) { return 5 }
         if ["balloon","dragon","minion","hound","bats","phoenix","flying"].contains(where:{n.contains($0)}) { return 1 }
         if ["giant","golem","inferno","sparky","pekka","ram"].contains(where:{n.contains($0)}) { return 2 }
         if ["army","gang","goblin","skeleton","guards"].contains(where:{n.contains($0)}) { return 3 }
@@ -172,6 +189,8 @@ struct RoyaleCoach {
                 if kinds[side] != 1 && kind != 0 { kinds[side] = kind }
             }
         }
+        plan.solo = layout == 0
+        plan.nextTornado = plan.solo && RivalSample.tornadoNext(screen)
         plan.observe(mask,kinds:kinds,at:lastFrame)
         let stable = mask & previous
         previous = mask
@@ -188,6 +207,10 @@ struct RoyaleCoach {
         if -contact.timeIntervalSinceNow > 6 { threat = 0 }
         let side = plan.defenseSide(lanes)
         if side > 0 { threat = plan.types[side-1] }
+        if side != 0 && threat == 5 && plan.solo && plan.nextTornado {
+            // Keep the cheap cycle tied to this specific sighting.
+            plan.nextTornado = deck.cards.contains { $0.name.lowercased() == "tornado" }
+        }
         let target = deck.cue(reading,lanes:lanes,threat:threat,anticipated:anticipated,plan:plan)
         if target == previousCue { cue = target }
         previousCue = target

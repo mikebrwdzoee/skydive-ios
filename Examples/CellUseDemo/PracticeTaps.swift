@@ -268,6 +268,15 @@ import DeviceHubMedia
                     // A spell has no troop boundary. Both raised portrait and
                     // target lane must persist on two different fresh frames.
                     guard now & lane != 0 else { spellFrames = 0; continue }
+                    if cue.location.contains("King pull") {
+                        let board = RivalSample.inspect(check,samples:[]).0
+                        let wide = ((board >> 20) & lane) != 0
+                        guard ((board >> 18) & lane) != 0, ((board >> 16) & lane) == 0,
+                              wide == cue.location.contains("outside") else {
+                            try await tap(Double(point.x),Double(point.y),inspected)
+                            return recheck(cue.slot-1,card,cancelledPlay:true)
+                        }
+                    }
                     spellFrames += 1
                     if spellFrames < 2 { continue }
                 } else if !defending && now != 0 {

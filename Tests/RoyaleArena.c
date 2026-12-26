@@ -52,10 +52,10 @@ int main(){
  puts("PASS: full health enemy badges on both lanes and early warning");
  check_health();
  assert(check(NULL,0)==0);
- bar(140,780,44,7);assert(check(NULL,0)==(1|(1<<12)));
- bar(540,890,46,8);assert(check(NULL,0)==(3|(3<<12)));
+ bar(140,780,44,7);assert(check(NULL,0)==(1|(1<<12)|(1<<18)));
+ bar(540,890,46,8);assert(check(NULL,0)==(3|(3<<12)|(1<<18)));
  memset(img,0,sizeof img);
- bar(570,800,48,8);assert(check(NULL,0)==(2|(2<<12)));
+ bar(570,800,48,8);assert(check(NULL,0)==(2|(2<<12)|(2<<18)));
  memset(img,0,sizeof img);
  bar(160,798,150,6);bar(500,810,48,40);assert(check(NULL,0)==0);
  memset(img,0,sizeof img);

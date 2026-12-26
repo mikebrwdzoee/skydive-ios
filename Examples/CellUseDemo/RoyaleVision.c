@@ -186,7 +186,15 @@ static int region(int x,int y,int w,int h) {
     int lane=x<w/2 ? 1 : 2;
     if (y<h*295/1000) return lane<<14;
     if (y<h*36/100) return lane<<10;
-    return y>=h/2 ? lane|(lane<<12) : lane;
+    int mask=y>=h/2 ? lane|(lane<<12) : lane;
+    // A troop label sits above its feet. Only mark a tower approach
+    // in the lane corridor, never at center or already behind a tower.
+    int edge=x<w/2 ? x : w-x;
+    if (edge>=w*12/100 && edge<=w*32/100 && y>=h*48/100 && y<=h*565/1000) {
+        mask|=lane<<18;
+        if (edge<w*19/100) mask|=lane<<20;
+    }
+    return mask;
 }
 
 int royale_watch(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count,int32_t *perLane) {

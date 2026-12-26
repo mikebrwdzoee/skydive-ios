@@ -26,7 +26,7 @@ private final class LocalMic: @unchecked Sendable {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
-        request.contextualStrings = ["start battle", "stop playing", "phone stop", "defend left", "defend right"]
+        request.contextualStrings = ["start battle", "stop playing", "phone stop", "defend left", "defend right", "hog left", "hog right"]
         select(request)
         return recognizer.recognitionTask(with: request) { result, error in
             let value = result?.bestTranscription.formattedString ?? ""
@@ -81,6 +81,7 @@ private actor ScreenReader {
     private var heard = ""
     private var changed = Date()
     private var finished = false
+    private var matchOutcome: Bool?
     private var menuUntil = Date.distantPast
     private var pending: (label:String, box:CGRect, until:Date)?
 
@@ -203,6 +204,11 @@ private actor ScreenReader {
                         taps.disarm()
                         menuUntil = .distantPast
                         reply = "Taps off."
+                    case "hog left","hog right","hog rider left","hog rider right":
+                        coach.plan.calledHog = words.hasSuffix("left") ? 1 : 2
+                        coach.plan.callUntil = Date().addingTimeInterval(6)
+                        arenaStatus = "Watching for " + words
+                        continue
                     case "defend left","defend right":
                         coach.plan.directedLane = words.hasSuffix("left") ? 1 : 2
                         coach.plan.laneUntil = Date().addingTimeInterval(7)
@@ -353,9 +359,14 @@ private actor ScreenReader {
                     case .checkResult:
                         taps.disarm()
                         arenaStatus = "Checking for results · taps paused"
+                        matchOutcome = nil
                         if let result = try? await menu("finish battle",model,direct:true), result == "Button tapped." {
                             match = MatchLifecycle()
-                            arenaStatus = "Match finished · no requeue"
+                            if let won = matchOutcome, !coach.plan.decisions.isEmpty {
+                                arenaStatus = coach.plan.finish(won)
+                            } else {
+                                arenaStatus = "Match finished · no requeue"
+                            }
                             callout = arenaStatus
                             break
                         }
@@ -435,6 +446,9 @@ private actor ScreenReader {
                 switch request {
                 case "finish battle","leave results":
                     guard labels.contains(where:{ ["victory","defeat","winner","draw","match over"].contains($0) }) else { return "Wait for the results screen." }
+                    if direct && labels.contains("victory") != labels.contains("defeat") {
+                        matchOutcome = labels.contains("victory")
+                    }
                     choices = ["ok","continue"]
                 case "start a battle","start battle":
                     guard home else { return "Open the battle lobby." }
@@ -553,8 +567,9 @@ struct LocalVoicePanel: View {
                     }
                     Section("Golem playbook") {
                         Text("Start playing · Defend left · Defend right · Stop playing")
+                        Text("Solo Hog Rider pull · Save a Hog Rider enemy example or say Hog left or Hog right. Watches the lane for six seconds. A pull depends on the approach and timing.")
                         Text("Start battle uses the selected mode. Wait through the intro. Play starts when the arena, hand and elixir are visible. Other menu commands ask for confirmation. Stop playing turns off taps but cannot withdraw a queued match.")
-                        Text("Say We won or We lost after a match. Confirmed card changes tune local preferences. No recording is saved.")
+                        Text("A clear Victory or Defeat saves the result. Otherwise say We won or We lost. Confirmed card changes tune local preferences. No recording is saved.")
                     }
                     Section("Royale Coach") {
                         Toggle("Speak automatic tips",isOn:Binding(get:{voice.spokenTips},set:{voice.spokenTips = $0}))

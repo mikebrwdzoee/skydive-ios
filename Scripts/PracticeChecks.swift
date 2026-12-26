@@ -104,6 +104,23 @@ import CoreVideo
         plan.played("Lumberjack",lane:1,context:"defense-4")
         plan.frontSince = now.addingTimeInterval(-3)
         precondition(choice([bow]).location.contains("rear cover"))
+        let barrel = PracticeCard(name:"Barbarian Barrel",cost:2,role:3,feature:[])
+        for side in 1...2 {
+            plan = PushPlan()
+            plan.solo = true
+            plan.nextTornado = true
+            plan.observe(side << 10,kinds:[5,5],at:now)
+            precondition(choice([melee,barrel],5).slot == 2)
+            precondition(choice([melee,spell],5) == .waiting)
+            plan.observe(side | (side << 18),kinds:[5,5],at:now)
+            let pull = choice([bow,spell],5)
+            precondition(pull.slot == 2 && (pull.x < 0.5) == (side == 1))
+            plan.outside = side
+            precondition(choice([bow,spell],5).y > pull.y)
+            plan.solo = false
+            precondition(choice([bow,spell],5).slot == 1)
+        }
+        print("PASS: Hog Rider cycle, mirror, approach and solo checks")
         print("PASS: early warning, air defense, split lanes and rear support")
     }
 
