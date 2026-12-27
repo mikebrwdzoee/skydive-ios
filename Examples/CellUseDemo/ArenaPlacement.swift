@@ -67,6 +67,7 @@ extension PracticeDeck {
         let chain = defense && crowd && nearby && plan.electroUntil[side-1] > Date()
         let canSplit = oppositeNeedsCover && plan.solo && plan.close == 0 && !plan.hasFront
         // Preserve a cheap answer in the opposite lane when we have a choice.
+        let baitReserve = cards.contains { $0?.name.lowercased() == "barbarian barrel" } ? 2 : 3
         let cheapCover = cards.contains { $0?.name.lowercased() == "archers" && reading.elixir >= 3 }
         if !defense && !follow && !plan.quiet && !capped && plan.startTime != nil { return .waiting }
         if !defense && !follow && intent == 2 {
@@ -111,6 +112,7 @@ extension PracticeDeck {
                         ((threat == 3 || threat == PushPlan.goblins) && crowd && !plan.expectBait) else { continue }
                 }
                 let tornado = n == "tornado"
+                if tornado && plan.expectBait && !urgent && !chain && threat != 1 { continue }
                 if tornado && !urgent && !crowd && threat != 1 { continue }
                 let score: Int32
                 if tornado { score = chain && !oppositeNeedsCover ? 121 : (urgent && crowd ? 92 : 52) }
@@ -174,7 +176,7 @@ extension PracticeDeck {
                         (name == "spirit empress" && other.cost == 3)
                 }) else { continue }
             }
-            if plan.expectBait && reading.elixir - candidate.cost < (cards.contains { $0?.name.lowercased() == "barbarian barrel" } ? 2 : 3) { continue }
+            if plan.expectBait && reading.elixir - candidate.cost < baitReserve { continue }
             if plan.expectAir && !plan.late && !plan.counter {
                 if kind >= 4 && reading.elixir - candidate.cost < 3 { continue }
                 if kind == 2 || kind == 3 {

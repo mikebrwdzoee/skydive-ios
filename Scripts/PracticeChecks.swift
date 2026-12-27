@@ -239,7 +239,8 @@ import CoreVideo
         precondition(splash.slot == 1 && splash.y < 0.28 && splash.x > 0.5)
         plan.observe(1,kinds:[5,0],at:now)
         precondition(choice([rocket,spell],5).slot != 1)
-        let eight = [tank,rider,bow,melee,pump,barrel,spell,electro]
+        let eight = [electro,monk,bow,rocket,tank,pump,melee,spell]
+        precondition(eight.reduce(0) { $0 + $1.cost } == 40)
         // Battle log fixtures describe risk, not the enemy's play order.
         let opponents = [
             "Knight|Archer Queen|Evo Tesla|Skeletons|Electro Spirit|X-Bow|Fireball|The Log",
@@ -267,6 +268,20 @@ import CoreVideo
                 plan.observe(1 | (1<<16),kinds:[3,0],at:now)
                 precondition(choice([barrel,bow],3).slot != 1)
             }
+        }
+        // Name handling is distinct from recognizing an arena sprite.
+        let names = [
+            "Ice Spirit|Electro Spirit|Fire Spirit|Heal Spirit|Skeletons",
+            "Berserker|Bomber|Ice Golem|Bats|Goblins|Wall Breakers|Spear Goblins|Suspicious Bush|Barbarian Barrel|The Log|Goblin Curse|Giant Snowball|Rage|Zap",
+            "Bandit|Dart Goblin|Archers|Ice Wizard|Elixir Golem|Firecracker|Fisherman|Little Prince|Goblin Gang|Royal Ghost|Minions|Guards|Mega Minion|Miner|Princess|Knight|Skeleton Army|Skeleton Barrel|Tombstone|Cannon|Earthquake|Clone|Goblin Barrel|Royal Delivery|Arrows|Vines|Tornado",
+            "Baby Dragon|Dark Prince|Electro Wizard|Flying Machine|Golden Knight|Lumberjack|Inferno Dragon|Hunter|Battle Healer|Goblin Demolisher|Mighty Miner|Magic Archer|Mini P.E.K.K.A|Musketeer|Mother Witch|Night Witch|Furnace|Phoenix|Battle Ram|Minion Giant|Rune Giant|Hog Rider|Skeleton Dragons|Skeleton King|Valkyrie|Zappies|Bomb Tower|Goblin Drill|Goblin Hut|Goblin Cage|Mortar|Tesla|Fireball|Freeze|Poison",
+            "Balloon|Barbarians|Archer Queen|Bowler|Goblinstein|Electro Dragon|Executioner|Witch|Cannon Cart|Goblin Machine|Royal Hogs|Minion Horde|Wizard|Monk|Prince|Rascals|Ram Rider|Giant|Ronin|Inferno Tower|Graveyard|Void",
+            "Boss Bandit|Elite Barbarians|Spirit Empress|Goblin Giant|Royal Giant|Giant Skeleton|Sparky|Barbarian Hut|Elixir Collector|X-Bow|Lightning|Rocket",
+            "Barbarian King|Electro Giant|Royal Recruits|Lava Hound|Mega Knight|P.E.K.K.A|Golem|Three Musketeers|Mirror"
+        ].flatMap { $0.components(separatedBy:"|") }
+        precondition(Set(names).count == 124)
+        for name in names {
+            precondition(PushPlan.classify(name) != 0, "Missing role: " + name)
         }
         precondition(PushPlan.classify("Hero Barbarian Barrel") == PushPlan.spell)
         precondition(PushPlan.classify("Evo Witch") == PushPlan.witch)
@@ -420,7 +435,7 @@ import CoreVideo
                             if move.slot == 0 { continue }
                             let chosen = slots[move.slot-1]
                             precondition(chosen.cost <= amount && chosen.name == move.name)
-                            precondition([bow.id,electro.id,rider.id,spell.id].contains(chosen.id))
+                            precondition([bow.id,electro.id,spell.id].contains(chosen.id))
                         }
                         orders += 1
                     }
@@ -442,7 +457,7 @@ import CoreVideo
                 let frame = PracticeReading(features:[],hand:four.map { Optional($0) },elixir:e,tip:nil)
                 let move = deck.cue(frame,lanes:0,plan:fresh)
                 precondition((1...4).contains(move.slot))
-                precondition(move.name != "Tornado" && move.name != "Barbarian Barrel")
+                precondition(move.name != "Tornado" && move.name != "Rocket")
                 precondition((0.48...0.74).contains(move.y))
                 checked += 1
             }

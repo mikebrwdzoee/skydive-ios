@@ -80,7 +80,7 @@ struct PushPlan {
         case "mortar": return xbow
         case "royal ghost","battle healer","ronin","barbarian king","goblin machine","boss bandit","night witch": return 4
         case "zappies","goblin demolisher","mother witch","furnace","magic archer","three musketeers": return ranged
-        case "hero mega minion","mega minion","minion horde","minions","lava pups","skeleton dragons pair": return 1
+        case "mega minion","minion giant","minion horde","minions","lava pups","skeleton dragons pair": return 1
         case "goblin giant","ram rider","rune giant","battle ram","giant skeleton","skeleton king": return 2
         default: break
         }
@@ -96,7 +96,7 @@ struct PushPlan {
         if key == "tesla" { return PushPlan.tesla }
         if key == "rangedattacker" || key == "archerqueen" { return PushPlan.ranged }
         if ["skeleton","skeletons","normalskeletons"].contains(key) { return PushPlan.skeletons }
-        if key.contains("evo") && key.contains("skeleton") && !key.contains("barrel") && !key.contains("dragon") && !key.contains("army") { return PushPlan.evoSkeletons }
+        if key == "evoskeletons" || key == "evoskeleton" { return PushPlan.evoSkeletons }
         if ["hog","hog rider","hogrider"].contains(n) { return 5 }
         if ["skeleton barrel","balloon","dragon","minion","hound","bats","phoenix","flying","mega minion","lavahound","skeleton dragons"].contains(where:{n.contains($0)}) { return 1 }
         if ["ranged support","ranged group","princess","little prince","dart goblin","goblinstein","spirit empress","witch"].contains(n) { return 4 }
