@@ -58,6 +58,28 @@ extension PracticeDeck {
         let approaching = plan.towerApproach & side != 0 && plan.freshHog & side != 0
         if defense && plan.covered[side-1] > Date() && !(canPull && approaching) { return .waiting }
         if canPull && !approaching && plan.deep & side == 0 { return .waiting }
+        // Both stalled replays showed the same hand. The usual rules can
+        // veto the tank, the investment and both spells at the same time.
+        if plan.solo && plan.stalledAtTen && reading.elixir == 10 && plan.towerRoll == 0 &&
+            plan.lane == 0 && cards.count == 4 &&
+            Set(cards.compactMap { $0?.name.lowercased() }) == Set(["golem","elixir collector","rocket","tornado"]) {
+            if !defense && !plan.towers.kingAtRisk && !plan.hasFront,
+               let i = cards.firstIndex(where: { $0?.name.lowercased() == "golem" }),
+               let unit = cards[i], unit.cost <= reading.elixir {
+                let right = plan.towers.pressure == 2
+                let same = plan.pumpLane == plan.towers.pressure && plan.pumpUntil > Date()
+                let x: Double = right ? (same ? 466 : 539) : (same ? 243 : 170)
+                return ArenaCue(slot:i+1,name:unit.name,x:x/709,y:1112.0/1536,location:right ? "Right rear push" : "Left rear push")
+            }
+            if defense && plan.close & side != 0 && !plan.ignoreContact(side-1) &&
+                (plan.deep & side != 0 || plan.groups & side != 0) &&
+                (threat != 0 || plan.health[side-1] > 24 || plan.badgeCounts[side-1] >= 4) &&
+                ![PushPlan.spirit,PushPlan.xbow,5].contains(threat),
+               let i = cards.firstIndex(where: { $0?.name.lowercased() == "tornado" }), let unit = cards[i] {
+                return ArenaCue(slot:i+1,name:unit.name,x:(side == 1 ? 261.0 : 448.0)/709,
+                                y:846.0/1536,location:"Pull pressure inward")
+            }
+        }
         let behind = plan.hasFront && side == plan.frontLane
         let earlyTank = behind && plan.supporting && plan.frontAge < 5.5
         if follow && (earlyTank || plan.frontAge < 1.6) { return .waiting }
@@ -76,6 +98,18 @@ extension PracticeDeck {
            !cards.contains(where:{ ["monk","lumberjack","knight","valkyrie","mini p.e.k.k.a"].contains($0?.name.lowercased() ?? "") }),
            (!plan.expectBait || reading.elixir >= card.cost + 3) {
             return ArenaCue(slot:slot+1,name:card.name,x:aim.x,y:aim.y,location:"Rocket bridge X-Bow")
+        }
+        // Interpose a body in front of the tower before stacking ranged support.
+        // Do not infer a charge from one unlabeled badge or a skeleton trio.
+        let mass = defense && plan.badgeCounts[side-1] >= 4 && plan.close & side != 0
+        let groundPush = defense && (threat == 2 || (threat == 0 && mass))
+        if plan.solo && groundPush && (plan.rushing & side != 0 || crowd || plan.electroUntil[side-1] > Date()) {
+            for blocker in ["monk","lumberjack","archers"] {
+                guard let i = cards.firstIndex(where: { $0?.name.lowercased() == blocker }),
+                      let unit = cards[i], unit.cost <= reading.elixir else { continue }
+                return ArenaCue(slot:i+1,name:unit.name,x:(side == 1 ? 211.0 : 498.0)/709,
+                                y:(plan.deep & side != 0 ? 856.0 : 798.0)/1536,location:"Ground intercept")
+            }
         }
         let evolvedBones = defense && threat == PushPlan.evoSkeletons
         let weak = defense && side > 0 && !crowd && (1...24).contains(plan.health[side-1])
@@ -127,7 +161,7 @@ extension PracticeDeck {
                 if score > best { best = score; index = i }
                 continue
             }
-            if defense && threat == 0 && ((n == "electro dragon" && !(charging && plan.health[side-1] > 24)) || n == "barbarian barrel" || n == "tornado") { continue }
+            if defense && threat == 0 && ((n == "electro dragon" && !mass && !(charging && plan.health[side-1] > 24)) || n == "barbarian barrel" || n == "tornado") { continue }
             if defense && threat == PushPlan.ranged && (n == "barbarian barrel" || n == "tornado") { continue }
             if n == "tornado" || n == "barbarian barrel" {
                 guard defense && nearby else { continue }
@@ -400,4 +434,3 @@ extension PracticeDeck {
 }
 
 #endif
-

@@ -14,11 +14,18 @@ struct PushPlan {
     var far = 0
     private var highSince: Date?
     private var highLast = Date.distantPast
+    private var fullSince: Date?
+    var stalledAtTen: Bool {
+        guard let start = fullSince else { return false }
+        return highLast.timeIntervalSince(start) >= 2
+    }
     var nearCap: Bool {
         guard let start = highSince else { return false }
         return highLast.timeIntervalSince(start) >= 1.2
     }
     mutating func meter(_ value:Int, at time:Date) {
+        if value != 10 { fullSince = nil }
+        else if fullSince == nil || time.timeIntervalSince(highLast) > 1 { fullSince = time }
         if value < 9 { highSince = nil }
         else if highSince == nil || time.timeIntervalSince(highLast) > 2.0 { highSince = time }
         highLast = time
@@ -329,6 +336,7 @@ struct PushPlan {
     }
     mutating func played(_ name:String, lane:Int, context:String) {
         highSince = nil
+        fullSince = nil
         decisions.insert(context)
         let now = Date()
         let card = name.lowercased()
@@ -366,7 +374,9 @@ struct PushPlan {
             if card == "archers" && danger == 3 && close == 0 && solo && !hasFront { covered[2-lane] = now.addingTimeInterval(2.4) }
             let delay = defended == Self.xbow ? 5.0 : (deep & lane != 0 ? 1.25 : 2.4)
             siegeCovered[lane-1] = defended == Self.xbow
-            covered[lane-1] = now.addingTimeInterval(delay)
+            // A stun buys time but leaves the ground path open.
+            let needsBlock = card == "electro dragon" && (defended == 2 || badgeCounts[lane-1] >= 4)
+            covered[lane-1] = now.addingTimeInterval(needsBlock ? 0.45 : delay)
             defenseUntil = now.addingTimeInterval(8)
             if !supporting { lastLane = lane }
         } else {

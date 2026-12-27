@@ -357,6 +357,47 @@ import CoreVideo
                                          current:unit.id,amount:10,stillWanted:true,fresh:true) == .place)
         }
         print("PASS: raised Archers placement on both sides, bounded cancellation across nine cards")
+        // Same four cards, two slot orders. A distant stationary badge kept
+        // refreshing far, even when neither bridge had an incoming attacker.
+        for lockedHand: [PracticeCard?] in [[spell,pump,tank,rocket],[pump,spell,rocket,tank]] {
+            plan = PushPlan()
+            plan.solo = true
+            for tick in 0...8 {
+                let stamp = now.addingTimeInterval(Double(tick-8)*0.3)
+                plan.track([272,0,42,-1],at:stamp)
+                plan.observe(1 << 14,kinds:[0,0],at:stamp)
+                plan.meter(10,at:stamp)
+            }
+            let push = choice(lockedHand)
+            precondition(plan.stalledAtTen && push.name == "Golem" && push.y > 0.7)
+            plan.track([283,512,-1,73],at:now)
+            plan.badgeCounts = [0,1]
+            plan.observe(2 | (2 << 12),kinds:[0,0],at:now)
+            let rescue = choice(lockedHand)
+            precondition(rescue.name == "Tornado" && rescue.x > 0.5)
+            plan.observe(2,kinds:[0,PushPlan.skeletons],at:now)
+            precondition(choice(lockedHand,PushPlan.skeletons) == .waiting)
+            plan.meter(9,at:now)
+            precondition(!plan.stalledAtTen)
+        }
+        for lane in 1...2 {
+            plan = PushPlan()
+            plan.solo = true
+            plan.badgeCounts[lane-1] = 5
+            let attack = lane | (lane << 12) | (lane << 16) | (lane << 18)
+            plan.track(lane == 1 ? [531,0,-1,-1] : [0,531,-1,-1],at:now)
+            plan.observe(attack,kinds:[0,0],at:now)
+            let block = choice([electro,monk,bow,rocket])
+            precondition(block.name == "Monk" && (block.x < 0.5) == (lane == 1))
+            precondition(choice([electro,melee,spell,rocket],2).name == "Lumberjack")
+            plan.played(electro.name,lane:lane,context:"defense-2-electro dragon")
+            precondition(plan.covered[lane-1].timeIntervalSinceNow < 0.6)
+            plan.covered[lane-1] = .distantPast
+            let remaining = PracticeReading(features:[],hand:[pump,bow,rocket,monk],elixir:3,tip:nil)
+            let backup = deck.cue(remaining,lanes:lane,plan:plan)
+            precondition(backup.name == "Archers" && backup.y < 0.57)
+        }
+        print("PASS: both stalled hands, distant structure, urgent pull and mirrored ground blockers")
         // The 44 HP loss: a nearby support unit cannot justify a nonlethal
         // Rocket. Repeated low reads on the other side still allow a finish.
         plan = PushPlan()
