@@ -1,5 +1,6 @@
 #include "RoyaleVision.h"
 #include <stdlib.h>
+#include <string.h>
 #include <math.h>
 
 static bool valid(const uint8_t *p, int w, int h, int s) {
@@ -94,14 +95,44 @@ int royale_dimmed(const uint8_t *p,int w,int h,int stride,double cx,double cy,
     if(!valid(p,w,h,stride) || !bank || count<1 || count>8) return -1;
     int scores[8];
     for(int i=0;i<count;i++) scores[i]=1000000;
+    // The recharge wedge crosses the left half of a gray card. Combine the
+    // brighter and darker examples of the same portrait at this boundary.
+    const int n=ROYALE_FEATURE_COUNT;
+    static const uint8_t blank[ROYALE_FEATURE_COUNT]={0};
+    enum { variants=4 };
+    uint8_t partial[8][variants][ROYALE_FEATURE_COUNT];
+    const uint8_t *refs[8][5+variants];
+    int sizes[8]={0};
+    for(int i=0;i<count;i++) {
+        const uint8_t *forms=bank+i*5*n;
+        for(int j=0;j<5;j++) {
+            if(memcmp(forms+j*n,blank,n)) refs[i][sizes[i]++]=forms+j*n;
+        }
+        if(sizes[i]<2) continue;
+        for(int b=0;b<n;b++){
+            int high=refs[i][0][b],low=high;
+            for(int j=1;j<sizes[i];j++){
+                int other=refs[i][j][b];
+                if(other>high) high=other;
+                if(other<low) low=other;
+            }
+            // Doubled coordinates about the center of the 6 x 8 grid.
+            int x=(b/3)%6*2-5, y=b/18*2-7;
+            partial[i][0][b]=x<0 ? high : low;
+            partial[i][1][b]=x<0 && y < -x ? high : low;
+            partial[i][2][b]=x<0 || y < -x ? high : low;
+            partial[i][3][b]=x<0 && y < x ? high : low;
+        }
+        for(int k=0;k<variants;k++) refs[i][sizes[i]++]=partial[i][k];
+    }
     for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) {
         uint8_t patch[ROYALE_FEATURE_COUNT];
         if(!royale_sample(p,w,h,stride,cx+.007*x,cy+.007*y*w/h,.10,patch)) continue;
         int color=0;
         for(int j=0;j<144;j+=3) color+=abs(patch[j]-patch[j+2]);
         if(color>48*10) continue;
-        for(int i=0;i<count;i++) for(int j=0;j<5;j++) {
-            const uint8_t *ref=bank+(i*5+j)*ROYALE_FEATURE_COUNT;
+        for(int i=0;i<count;i++) for(int j=0;j<sizes[i];j++) {
+            const uint8_t *ref=refs[i][j];
             int score=distance(patch,ref)+(x || y ? ROYALE_FEATURE_COUNT : 0);
             if(score<scores[i]) scores[i]=score;
         }

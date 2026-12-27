@@ -42,6 +42,18 @@ static void check_dimmed(void){
  memcpy(bank,bank+9*144,144);
  assert(royale_dimmed(p,W,H,W*4,.5,.88,bank,2)==-1);
  assert(royale_dimmed(p,W,H,W*4,.5,.88,bank,9)==-1);
+ // Two recharge states of one card can recover a half-lit portrait.
+ // Splitting those same states across two cards must never synthesize it.
+ uint8_t stages[10*144]={0};
+ for(int b=0;b<144;b++){
+   int value=bank[b];
+   stages[b]=b%18<9 ? value : (value>165 ? 255 : value+90);
+   stages[144+b]=b%18<9 ? value-90 : value;
+ }
+ assert(royale_dimmed(p,W,H,W*4,.5,.88,stages,2)==0);
+ memcpy(stages+5*144,stages+144,144);
+ memset(stages+144,0,144);
+ assert(royale_dimmed(p,W,H,W*4,.5,.88,stages,2)==-1);
  memset(img,0,sizeof img);
  assert(royale_dimmed(p,W,H,W*4,.5,.88,bank,2)==-1);
  puts("PASS: dimmed variants, competing identities, bounds and blanks");
