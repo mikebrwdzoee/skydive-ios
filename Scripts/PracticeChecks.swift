@@ -104,6 +104,7 @@ import CoreVideo
         plan.played("Golem",lane:2,context:"open-golem")
         precondition(choice([bow]) == .waiting)
         plan.frontSince = now.addingTimeInterval(-7)
+        precondition(choice([melee]) == .waiting)
         let support = choice([bow])
         precondition(support.slot == 1 && support.y > 0.70 && support.x > 0.5)
         plan.observe(1,kinds:[0,0],at:now)
@@ -274,6 +275,35 @@ import CoreVideo
         precondition(choice([rocket,bow]).slot == 1)
         plan.observe(1,kinds:[5,0],at:now)
         precondition(choice([rocket,spell],5).slot != 1)
+        // Recreate the bridge lock with no affordable ground blocker.
+        for side in 1...2 {
+            plan = PushPlan()
+            plan.solo = true
+            plan.observe(side << 10,kinds:side == 1 ? [8,0] : [0,8],at:now)
+            let locked = PracticeReading(features:[],hand:[tank,rocket,spell,electro],elixir:6,tip:nil)
+            func response() -> ArenaCue {
+                deck.cue(locked,lanes:side,threat:PushPlan.xbow,plan:plan)
+            }
+            precondition(response() == .waiting)
+            plan.bridgeSiege = 3-side
+            precondition(response() == .waiting)
+            plan.bridgeSiege = side
+            let hit = response()
+            precondition(hit.slot == 2 && (hit.x < 0.5) == (side == 1) && (0.38...0.39).contains(hit.y))
+            precondition(choice([monk,rocket,spell,electro],8).slot == 1)
+            plan.played("Rocket",lane:side,context:plan.context("Rocket",true,8))
+            precondition(plan.covered[side-1].timeIntervalSinceNow > 4 && response() == .waiting)
+            plan.played("Tornado",lane:side,context:plan.context("Tornado",true,12))
+            precondition(plan.barrelCooldown > Date() && plan.barrelSide == 0)
+        }
+        plan = PushPlan()
+        plan.solo = true
+        plan.clearSince = now.addingTimeInterval(-4)
+        plan.meter(9,at:now.addingTimeInterval(-1.5))
+        plan.meter(9,at:now)
+        let awkward = PracticeReading(features:[],hand:[tank,rocket,spell,pump],elixir:9,tip:nil)
+        precondition(deck.cue(awkward,lanes:0,plan:plan) == .waiting)
+        precondition(choice([tank,rocket,spell,pump]).name == "Golem")
         let eight = [electro,monk,bow,rocket,tank,pump,melee,spell]
         precondition(eight.reduce(0) { $0 + $1.cost } == 40)
         // Battle log fixtures describe risk, not the enemy's play order.
@@ -636,3 +666,4 @@ import CoreVideo
         print("PASS: practice mode, display privacy, frame timing and coaching")
     }
 }
+

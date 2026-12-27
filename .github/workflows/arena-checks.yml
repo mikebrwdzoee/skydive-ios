@@ -1,0 +1,25 @@
+name: Arena practice checks
+on:
+  push:
+    branches: [codex/royale-defense]
+    paths:
+      - Examples/**
+      - Scripts/**
+      - Tests/**
+      - Config/Arena/**
+      - .github/workflows/arena-checks.yml
+permissions:
+  contents: read
+jobs:
+  practice:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check Swift syntax and run offline practice scenarios
+        run: |
+          src=Examples/CellUseDemo
+          xcrun swiftc -parse "$src/RoyaleCoach.swift" "$src/PracticeTaps.swift"
+          bash Scripts/test-royale.sh
+          clang -std=c11 -Wall -Wextra -Werror -I"$src" Tests/RoyaleArena.c "$src/RoyaleVision.c" -lm -o /tmp/test-arena
+          /tmp/test-arena

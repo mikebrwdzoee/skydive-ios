@@ -297,10 +297,15 @@ int royale_track(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int coun
 }
 
 int royale_scan(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count,int32_t *perLane,int32_t *details,uint8_t *matches) {
+    return royale_scan_bridge(p,w,h,s,bank,count,perLane,details,matches,NULL);
+}
+
+int royale_scan_bridge(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count,int32_t *perLane,int32_t *details,uint8_t *matches,uint8_t *bridge) {
     if(details) {details[0]=details[1]=0;details[2]=details[3]=-1;}
     if (perLane) perLane[0]=perLane[1]=0;
     if (!valid(p,w,h,s) || count<0 || count>(matches?ROYALE_MAX_RIVALS:16) || (count && !bank)) return 0;
     if(matches) for(int k=0;k<count;k++) matches[k]=0;
+    if(bridge) for(int k=0;k<count;k++) bridge[k]=0;
     int mask=0, budget=12;
     int d=(w+177)/355;
     if(d<1) d=1;
@@ -345,7 +350,12 @@ int royale_scan(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count
             }
             if (count && budget>0) {
                 budget--;
-                int sample=legacy_bit(identify(p,w,h,s,x,y,bank,count,matches));
+                int best=identify(p,w,h,s,x,y,bank,count,matches);
+                // The badge sits above and left of the building on BOTH sides.
+                // Health bars, mid-lane buildings and other badges cannot authorize a shot.
+                if(bridge && best>=0 && abs(x*720/w-(lane ? 540 : 122))<=16 &&
+                   abs(y*1558/h-527)<=16) bridge[best]|=1<<lane;
+                int sample=legacy_bit(best);
                 mask|=sample;
                 if(perLane) perLane[lane]|=sample;
             }

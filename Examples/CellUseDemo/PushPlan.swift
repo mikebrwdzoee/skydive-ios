@@ -61,6 +61,12 @@ struct PushPlan {
     }
     var freshHog = 0
     var rocketLane = 0
+    var bridgeSiege = 0
+    func canRocketSiege(_ lane:Int) -> Bool {
+        solo && (1...2).contains(lane) && bridgeSiege == lane && danger == lane &&
+            types[lane-1] == Self.xbow && deep == 0 && towerRoll == 0 &&
+            !mixed[lane-1] && covered[lane-1] <= Date()
+    }
     var close = 0
     var deep = 0
     var groups = 0
@@ -321,14 +327,17 @@ struct PushPlan {
         } else if context.hasPrefix("support-") {
             supportCount += 1
         }
-        if card == "barbarian barrel" || (card == "tornado" && context == "defense-12") {
+        // Live context includes the card name, e.g. defense-8-rocket.
+        let phase = context.split(separator:"-",maxSplits:2)
+        let defended = phase.count >= 2 && phase[0] == "defense" ? Int32(phase[1]) : nil
+        if card == "barbarian barrel" || (card == "tornado" && defended == 12) {
             barrelCooldown = now.addingTimeInterval(3)
             barrelSide = 0
         }
         if context.hasPrefix("defense-") {
             if card == "archers" && danger == 3 && close == 0 && solo && !hasFront { covered[2-lane] = now.addingTimeInterval(2.4) }
-            let delay = context == "defense-8" ? 5.0 : (deep & lane != 0 ? 1.25 : 2.4)
-            siegeCovered[lane-1] = context == "defense-8"
+            let delay = defended == Self.xbow ? 5.0 : (deep & lane != 0 ? 1.25 : 2.4)
+            siegeCovered[lane-1] = defended == Self.xbow
             covered[lane-1] = now.addingTimeInterval(delay)
             defenseUntil = now.addingTimeInterval(8)
             if !supporting { lastLane = lane }
@@ -347,3 +356,4 @@ struct PushPlan {
         return "Saved result. \(count) matches learned."
     }
 }
+

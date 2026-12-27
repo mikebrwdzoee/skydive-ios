@@ -52,24 +52,29 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
         else { return nil }
         return hand.contains(where:{ $0?.name == next }) ? nil : next
     }
-    static func inspect(_ screen:PreparedScreen, samples:[Self], center:CGPoint? = nil) -> (Int,[UInt8],[Int32],[Int32],[UInt8]) {
+    static func inspect(_ screen:PreparedScreen, samples:[Self], center:CGPoint? = nil) -> (Int,[UInt8],[Int32],[Int32],[UInt8],Int) {
         let p = screen.buffer
         guard CVPixelBufferGetPixelFormatType(p) == kCVPixelFormatType_32BGRA,
-              CVPixelBufferLockBaseAddress(p,.readOnly) == kCVReturnSuccess else { return (0,[],[0,0],[],[]) }
+              CVPixelBufferLockBaseAddress(p,.readOnly) == kCVReturnSuccess else { return (0,[],[0,0],[],[],0) }
         defer { CVPixelBufferUnlockBaseAddress(p,.readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(p)?.assumingMemoryBound(to:UInt8.self) else { return (0,[],[0,0],[],[]) }
+        guard let base = CVPixelBufferGetBaseAddress(p)?.assumingMemoryBound(to:UInt8.self) else { return (0,[],[0,0],[],[],0) }
         let w = Int32(CVPixelBufferGetWidth(p)), h = Int32(CVPixelBufferGetHeight(p))
         let s = Int32(CVPixelBufferGetBytesPerRow(p))
         if let center {
             var feature = [UInt8](repeating:0,count:144)
             let ok = royale_sample(base,w,h,s,Double(center.x),Double(center.y),0.08,&feature)
-            return (0,ok ? feature : [],[0,0],[],[])
+            return (0,ok ? feature : [],[0,0],[],[],0)
         }
         var sides: [Int32] = [0,0]
         var details:[Int32] = [0,0,-1,-1]
         var matches = [UInt8](repeating:0,count:samples.count)
-        let raw = royale_scan(base,w,h,s,samples.flatMap(\.feature),Int32(samples.count),&sides,&details,&matches)
-        return (Int(raw),[],sides,details,matches)
+        var positions = matches
+        let raw = royale_scan_bridge(base,w,h,s,samples.flatMap(\.feature),Int32(samples.count),&sides,&details,&matches,&positions)
+        var bridge = 0
+        for i in samples.indices where positions[i] != 0 && ["x-bow","xbow"].contains(PushPlan.baseName(samples[i].name)) {
+            bridge |= Int(positions[i])
+        }
+        return (Int(raw),[],sides,details,matches,bridge)
     }
 }
 
@@ -95,7 +100,7 @@ struct RivalEditor: View {
                     Button("Cancel example") { self.point = nil }
                 } else {
                     Button("Mark enemy on image") { point = CGPoint(x:0.5,y:0.36) }
-                    let (mask,_,_,_,matches) = RivalSample.inspect(frame,samples:samples)
+                    let (mask,_,_,_,matches,_) = RivalSample.inspect(frame,samples:samples)
                     Text(RoyaleCoach.lanes(mask))
                     ForEach(samples.indices,id:\.self) { i in
                         if matches.indices.contains(i) && matches[i] != 0 { Text("Possible " + samples[i].name) }
@@ -128,6 +133,7 @@ struct RoyaleCoach {
     var summary = "Waiting for a readable elixir meter."
     var cue = ArenaCue.waiting
     var previousCue = ArenaCue.waiting
+    private var priorBridge = 0
     var previous:[UInt8] = []
     var seen = [String:Date]()
     var lastTime = Date.distantPast
@@ -207,6 +213,7 @@ struct RoyaleCoach {
         if f.metadata.receivedAt.timeIntervalSince(lastFrame) > 0.9 {
             previousCue = .waiting
             previous = []
+            priorBridge = 0
         }
         lastFrame = f.metadata.receivedAt
         let image = f.image
@@ -234,14 +241,16 @@ struct RoyaleCoach {
               reading.elixir >= 0 || (0..<4).contains(layout) else {
             previousCue = .waiting
             previous = []
+            priorBridge = 0
             pendingAmount = nil
             summary = "Meter unclear. Check your markers."
             return nil
         }
-        let (mask,_,sides,details,matches) = RivalSample.inspect(screen,samples:samples)
+        let (mask,_,sides,details,matches,bridge) = RivalSample.inspect(screen,samples:samples)
         guard matches.count == samples.count && details.count == 4 else {
             previousCue = .waiting
             previous = []
+            priorBridge = 0
             return nil
         }
         visibleLanes = (mask & 3) | ((mask >> 10) & 3)
@@ -249,6 +258,8 @@ struct RoyaleCoach {
         var goblins = [false,false]
         var hogApproach = 0
         var projectiles = 0
+        plan.bridgeSiege = priorBridge & bridge
+        priorBridge = bridge
         plan.rocketLane = 0
         for side in 0..<2 {
             plan.badgeCounts[side] = (Int(sides[side]) >> 10) & 63
@@ -356,3 +367,4 @@ struct RoyaleCoach {
         return summary
     }
 }
+

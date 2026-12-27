@@ -56,3 +56,7 @@ int royale_flight(const uint8_t *p,int w,int h,int stride,int32_t *state,int ms)
 #define ROYALE_MAX_RIVALS 256
 int royale_scan(const uint8_t *p,int w,int h,int stride,const uint8_t *bank,int count,
                 int32_t *perLane,int32_t *details,uint8_t *matches);
+// bridge[count] associates a matched badge with a calibrated bridge placement.
+int royale_scan_bridge(const uint8_t *p,int w,int h,int stride,const uint8_t *bank,int count,
+                int32_t *perLane,int32_t *details,uint8_t *matches,uint8_t *bridge);
+

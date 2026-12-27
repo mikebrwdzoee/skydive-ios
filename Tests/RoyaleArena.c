@@ -170,7 +170,26 @@ static void flight(void) {
  memset(img,0,sizeof img);
  puts("PASS: both lanes, sparse throws, post-impact stalls, central miss and stale frames");
 }
+static void check_bridge(void){
+ const uint8_t *p=&img[0][0][0];
+ uint8_t bank[144],matches[1],bridge[1];
+ for(int i=0;i<4;i++){
+  int x=i==0?122:(i==1?540:270), y=i==3?815:527;
+  memset(img,0,sizeof img);
+  level(x,y);
+  for(int j=15;j<88;j++)for(int k=-34;k<35;k++)
+   for(int ch=0;ch<3;ch++)img[y+j][x+k][ch]=((k+36)/9+j/10)%2*180+40;
+  assert(royale_sample(p,W,H,W*4,(double)x/W,(y+.06*W)/H,.08,bank));
+  bridge[0]=3;
+  royale_scan_bridge(p,W,H,W*4,bank,1,NULL,NULL,matches,bridge);
+  assert((matches[0]&3)==(i==1?2:1));
+  assert(bridge[0]==(i==0?1:i==1?2:0));
+ }
+ memset(img,0,sizeof img);
+ puts("PASS: both bridge placements tied to matching badges, center and deep contacts excluded");
+}
 int main(){
+ check_bridge();
  flight();
  test_deck();
  level(160,708);level(160,745);level(550,647);level(550,684);

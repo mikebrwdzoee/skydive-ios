@@ -171,9 +171,14 @@ import DeviceHubMedia
         let name = current?.name.lowercased() ?? ""
         let spell = name == "barbarian barrel" || name == "tornado"
         // Only a fresh Rocket cue can point into the enemy half.
-        let rocket = name == "rocket" && coach.plan.solo && target.location.hasPrefix("Rocket ") &&
+        let towerRocket = name == "rocket" && coach.plan.solo && target.location.hasPrefix("Rocket ") &&
             (0.15...0.28).contains(target.y) && coach.plan.danger == 0 &&
-            (coach.plan.towers.rocketFinish != 0 || coach.plan.rocketLane == lane)
+            (target.location == "Rocket low tower" ?
+                coach.plan.towers.rocketFinish == (target.y < 0.2 ? 3 : lane) :
+                coach.plan.rocketLane == lane)
+        let siegeRocket = name == "rocket" && target.location == "Rocket bridge X-Bow" &&
+            coach.plan.canRocketSiege(lane) && (0.38...0.39).contains(target.y)
+        let rocket = towerRocket || siegeRocket
         let wanted = target.slot == slot+1 && current?.name == target.name &&
             (0.1...0.9).contains(target.x) &&
             (rocket || (name != "rocket" && (0.48...0.74).contains(target.y) &&
@@ -220,3 +225,4 @@ import DeviceHubMedia
         return nil
     }
 }
+

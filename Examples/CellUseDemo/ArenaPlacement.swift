@@ -37,7 +37,7 @@ extension PracticeDeck {
            let card = reading.hand[slot], reading.elixir >= card.cost {
             let finish = plan.towers.rocketFinish
             let lane = finish == 0 ? plan.rocketLane : finish
-            if finish != 0 || (reading.elixir >= card.cost+3 && plan.towers.visibleEnemy(lane) &&
+            if finish != 0 || (!plan.towers.critical && reading.elixir >= card.cost+3 && plan.towers.visibleEnemy(lane) &&
                 (plan.far & (3 ^ lane)) == 0 && (!plan.expectAir || airCover(after:card))) {
                 let x = lane == 3 ? 354.0 : (lane == 1 ? 150.0 : 559.0)
                 let y = lane == 3 ? 259.0 : (finish == 0 ? 402.0 : 383.0)
@@ -68,6 +68,16 @@ extension PracticeDeck {
         if defense && [PushPlan.spell,PushPlan.building,PushPlan.collector].contains(threat) { return .waiting }
         if defense && threat == PushPlan.spirit && plan.badgeCounts[side-1] <= 1 { return .waiting }
         let siege = defense && threat == PushPlan.xbow
+        // A ground blocker is cheaper before lock. With no quick blocker,
+        // target only the verified offensive building, never a guessed lane.
+        if siege && plan.canRocketSiege(side),
+           let slot = cards.firstIndex(where:{ $0?.name.lowercased() == "rocket" }),
+           let card = cards[slot], reading.elixir >= card.cost,
+           !cards.contains(where:{ ["monk","lumberjack","knight","valkyrie","mini p.e.k.k.a"].contains($0?.name.lowercased() ?? "") }),
+           (!plan.expectBait || reading.elixir >= card.cost + 3) {
+            return ArenaCue(slot:slot+1,name:card.name,x:(side == 1 ? 153.0 : 556.0)/709,
+                            y:593.0/1536,location:"Rocket bridge X-Bow")
+        }
         let evolvedBones = defense && threat == PushPlan.evoSkeletons
         let weak = defense && side > 0 && !crowd && (1...24).contains(plan.health[side-1])
         let charging = defense && plan.rushing & side != 0
@@ -203,6 +213,11 @@ extension PracticeDeck {
                 if (kind == 2 || kind == 3) && !airCover(after:candidate) &&
                     (mustHold || (!plan.late && !plan.counter && !capped)) { continue }
             }
+            // Don't empty the bank on a tank when all three known
+            // follow-ups are spells or economy. Keep unknown draws neutral.
+            if n == "golem" && reading.elixir < 10 && cards.count == 4 && cards.allSatisfy({
+                ["golem","rocket","tornado","elixir collector"].contains($0?.name.lowercased() ?? "")
+            }) && plan.nextCard == nil && !plan.late { continue }
             if kind == 4 && plan.towers.exposed != 0 && !plan.late && cards.contains(where: { $0?.name.lowercased() == "archers" }) { continue }
             if kind == 4 && !(capped && plan.quiet) && (reading.elixir < 10 || plan.counter) { continue }
             // A quiet early bank takes priority over an unbacked opening Golem.
@@ -215,6 +230,9 @@ extension PracticeDeck {
             if kind == 5 && (plan.late || reading.elixir < 9 || plan.counter) { continue }
             if kind == 5 && (plan.pumpUntil > Date() || !plan.towers.canPump || (plan.towers.behind && reading.elixir < 9)) { continue }
             if follow && kind >= 4 { continue }
+            // Let the Golem get ahead of the fast melee escort. Defense
+            // already took precedence above, including the opposite lane.
+            if follow && plan.supporting && plan.frontAge < 9 && n == "lumberjack" { continue }
             if follow && reading.elixir < 9 {
                 let safe = plan.quiet && plan.far == 0 && anticipated == 0 && plan.towers.exposed == 0
                 let buffer = safe && plan.supporting ? (plan.late ? 1 : 2) : max(3,reserve)
@@ -366,3 +384,4 @@ extension PracticeDeck {
 }
 
 #endif
+
