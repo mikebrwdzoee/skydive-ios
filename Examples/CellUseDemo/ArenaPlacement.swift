@@ -120,6 +120,7 @@ extension PracticeDeck {
         }
         let evolvedBones = defense && threat == PushPlan.evoSkeletons
         let weak = defense && side > 0 && !crowd && (1...24).contains(plan.health[side-1])
+        let sustained = plan.solo && defense && plan.close & side != 0 && plan.advancing & side != 0
         let charging = defense && plan.rushing & side != 0
         let nearby = plan.close & side != 0
         let urgent = plan.deep & side != 0
@@ -168,7 +169,7 @@ extension PracticeDeck {
                 if score > best { best = score; index = i }
                 continue
             }
-            if defense && threat == 0 && ((n == "electro dragon" && !mass && !(charging && plan.health[side-1] > 24)) || n == "barbarian barrel" || n == "tornado") { continue }
+            if defense && threat == 0 && ((n == "electro dragon" && !mass && !sustained && !(charging && plan.health[side-1] > 24)) || n == "barbarian barrel" || n == "tornado") { continue }
             if defense && threat == PushPlan.ranged && (n == "barbarian barrel" || n == "tornado") { continue }
             if n == "tornado" || n == "barbarian barrel" {
                 guard defense && nearby else { continue }

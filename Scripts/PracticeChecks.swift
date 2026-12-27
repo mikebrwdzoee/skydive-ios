@@ -443,6 +443,19 @@ import CoreVideo
             window.rocketLane = 0
             precondition(deck.cue(hand,lanes:0,plan:window).name != "Rocket")
         }
+        var slow = PushPlan()
+        slow.solo = true
+        slow.badgeCounts = [1,0]
+        let slowHand = PracticeReading(features:[],hand:[tank,electro,rocket,pump],elixir:10,tip:nil)
+        for (tick,y) in [380,388,397,405].enumerated() {
+            let stamp = now.addingTimeInterval(Double(tick)*0.33)
+            slow.track([Int32(y),0,33,-1],at:stamp)
+            slow.observe(1,kinds:[0,0],at:stamp)
+            let reply = deck.cue(slowHand,lanes:1,plan:slow)
+            precondition(tick == 0 ? reply == .waiting : reply.name == "Electro Dragon")
+        }
+        precondition(deck.cue(slowHand,lanes:1,threat:PushPlan.skeletons,plan:slow) == .waiting)
+        print("PASS: slow left approach and isolated Skeleton hold")
         var staticTesla = PushPlan()
         staticTesla.solo = true
         staticTesla.badgeCounts = [1,0]

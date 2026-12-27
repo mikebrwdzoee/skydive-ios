@@ -34,15 +34,34 @@ struct PushPlan {
     var rushing = 0
     private var heights = [0,0]
     private var observation = Date.distantPast
+    private(set) var advancing = 0
+    private var lastHealthy = [Date.distantPast,Date.distantPast]
+    private var lastHealthyY = [0,0]
+    private var advancingUntil = [Date.distantPast,Date.distantPast]
     private var rushUntil = [Date.distantPast,Date.distantPast]
     mutating func track(_ details:[Int32],at time:Date) {
         guard details.count == 4 else { return }
         hasTracking = true
         let dt = time.timeIntervalSince(observation)
         rushing = 0
+        advancing = 0
         for i in 0..<2 {
             let y = Int(details[i])
             let dy = y-heights[i]
+            // Slow troops missed the sprint threshold. Track two health bars
+            // advancing together in one lane independently of charge speed.
+            if y >= 350 && details[i+2] > 24 {
+                let elapsed = time.timeIntervalSince(lastHealthy[i])
+                let travel = y-lastHealthyY[i]
+                if elapsed > 0 && elapsed <= 0.8 && (5...42).contains(travel) {
+                    advancingUntil[i] = time.addingTimeInterval(0.6)
+                }
+                if elapsed > 0.8 || abs(travel) >= 5 {
+                    lastHealthy[i] = time
+                    lastHealthyY[i] = y
+                }
+                if time < advancingUntil[i] { advancing |= 1 << i }
+            }
             if dt <= 0 || dt > 0.8 || abs(y-anchorHeight[i]) > 3 {
                 stationarySince[i] = time
                 anchorHeight[i] = y
