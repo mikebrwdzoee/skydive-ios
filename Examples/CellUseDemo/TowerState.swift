@@ -6,6 +6,7 @@ struct TowerState {
     private var hp = [-1,-1,-1,-1]
     private var gaps = [Date?](repeating:nil,count:4)
     private var hits = [Int](repeating:0,count:4)
+    private var lowReads = [Int](repeating:0,count:4)
     private var down = [Bool](repeating:false,count:4)
     private var last = Date.distantPast
     private var duo = false
@@ -16,7 +17,7 @@ struct TowerState {
     var rocketFinish:Int {
         guard !duo else { return 0 }
         if kings[1] > 0 && kings[1] <= 3 { return 3 }
-        for i in [2,3] where !down[i] && hits[i] >= 3 && (1...5).contains(hp[i]) { return i-1 }
+        for i in [2,3] where !down[i] && lowReads[i] >= 3 && (1...5).contains(hp[i]) { return i-1 }
         return 0
     }
     func visibleEnemy(_ lane:Int) -> Bool {
@@ -42,10 +43,17 @@ struct TowerState {
             Int(royale_health(base,Int32(CVPixelBufferGetWidth(p)),Int32(CVPixelBufferGetHeight(p)),
                               Int32(CVPixelBufferGetBytesPerRow(p)),Int32(i),duo ? 1 : 0))
         }
-        if time.timeIntervalSince(last) > 0.9 { gaps = [nil,nil,nil,nil] }
+        if time.timeIntervalSince(last) > 0.9 {
+            gaps = [nil,nil,nil,nil]
+            lowReads = [0,0,0,0]
+            hits = [0,0,0,0]
+        }
         last = time
         for i in 0..<4 {
-            let value = values[i]
+            // Even 44/3052 can have no visible fill. The level badge and
+            // empty track still prove the tower is standing.
+            let value = values[i] == 0 ? 1 : values[i]
+            lowReads[i] = (1...5).contains(value) ? lowReads[i]+1 : 0
             if value >= 0 {
                 gaps[i] = nil
                 hits[i] += 1
@@ -69,9 +77,12 @@ struct TowerState {
         if down[0] != down[1] { return down[0] ? 2 : 1 }
         return hp[1] > hp[0]+4 ? 2 : 1
     }
+    var critical:Bool {
+        (0..<2).contains { !down[$0] && (1...15).contains(hp[$0]) }
+    }
     var canPump:Bool {
         let i = safeSide-1
-        return !down[i] && hp[i] >= 35 && gaps[i] == nil && !duo
+        return !critical && !down[i] && hp[i] >= 35 && hits[i] >= 2 && !duo
     }
     var pressure:Int {
         if down[2] != down[3] { return down[2] ? 2 : 1 }

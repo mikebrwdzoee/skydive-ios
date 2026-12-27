@@ -23,12 +23,22 @@ extension PracticeDeck {
         }
         let lanes = (lanes & 3) | plan.danger
         let defense = lanes != 0 || plan.lane != 0
+        // Only count a different, playable card as cover after spending.
+        func airCover(after card:PracticeCard) -> Bool {
+            reading.hand.contains { entry in
+                guard let unit = entry, unit.id != card.id, unit.cost <= reading.elixir-card.cost else { return false }
+                let name = unit.name.lowercased()
+                return ["archers","electro dragon","musketeer","dragon rider"].contains(name) ||
+                    (name == "spirit empress" && unit.cost >= 6)
+            }
+        }
         if plan.solo && !defense && !plan.towers.kingAtRisk,
            let slot = reading.hand.firstIndex(where:{ $0?.name.lowercased() == "rocket" }),
            let card = reading.hand[slot], reading.elixir >= card.cost {
             let finish = plan.towers.rocketFinish
             let lane = finish == 0 ? plan.rocketLane : finish
-            if finish != 0 || (reading.elixir >= card.cost+3 && plan.towers.visibleEnemy(lane)) {
+            if finish != 0 || (reading.elixir >= card.cost+3 && plan.towers.visibleEnemy(lane) &&
+                (plan.far & (3 ^ lane)) == 0 && (!plan.expectAir || airCover(after:card))) {
                 let x = lane == 3 ? 354.0 : (lane == 1 ? 150.0 : 559.0)
                 let y = lane == 3 ? 259.0 : (finish == 0 ? 402.0 : 383.0)
                 return ArenaCue(slot:slot+1,name:card.name,x:x/709,y:y/1536,
@@ -176,25 +186,29 @@ extension PracticeDeck {
                         (name == "spirit empress" && other.cost == 3)
                 }) else { continue }
             }
-            if plan.expectBait && reading.elixir - candidate.cost < baitReserve { continue }
-            if plan.expectAir && !plan.late && !plan.counter {
-                if kind >= 4 && reading.elixir - candidate.cost < 3 { continue }
-                if kind == 2 || kind == 3 {
-                    let backup = cards.enumerated().contains { j, other in
-                        guard j != i, let other, other.cost <= reading.elixir-candidate.cost else { return false }
-                        return ["archers","electro dragon","musketeer","dragon rider"].contains(other.name.lowercased()) ||
-                            (other.name.lowercased() == "spirit empress" && other.cost >= 6)
-                    }
-                    if !backup && !capped { continue }
-                }
+            // In double elixir a full bank can recover the missing pip
+            // while the Barrel travels. Never rely on an unseen next card.
+            let rebuild = kind == 4 && plan.late && reading.elixir == 10 && plan.quiet &&
+                !plan.towers.critical && !plan.towers.behind && !plan.towers.kingAtRisk &&
+                cards.contains { $0?.name.lowercased() == "tornado" }
+            if plan.expectBait && reading.elixir - candidate.cost < baitReserve && !rebuild { continue }
+            if kind == 5 {
+                // Don't invest with just a spell, a melee unit or a tank left.
+                guard plan.quiet && !plan.towers.behind && !follow && airCover(after:candidate) else { continue }
+            }
+            if plan.expectAir {
+                let mustHold = plan.towers.critical || plan.towers.behind
+                if kind == 4 && (!rebuild || mustHold ||
+                    !cards.contains(where:{ $0?.name.lowercased() == "archers" })) { continue }
+                if (kind == 2 || kind == 3) && !airCover(after:candidate) &&
+                    (mustHold || (!plan.late && !plan.counter && !capped)) { continue }
             }
             if kind == 4 && plan.towers.exposed != 0 && !plan.late && cards.contains(where: { $0?.name.lowercased() == "archers" }) { continue }
             if kind == 4 && !(capped && plan.quiet) && (reading.elixir < 10 || plan.counter) { continue }
             // A quiet early bank takes priority over an unbacked opening Golem.
             if kind == 5 && plan.solo && plan.towers.canPump && plan.quiet && !follow &&
                 !plan.late && !plan.towers.behind && plan.pumpUntil <= Date() &&
-                reading.elixir >= (anticipated == 0 ? 9 : 10) && !plan.counter &&
-                cards.contains(where: { ($0?.cost ?? 11) <= reading.elixir-6 && $0?.id != candidate.id }) {
+                reading.elixir >= (anticipated == 0 ? 9 : 10) && !plan.counter {
                 index = i
                 break
             }

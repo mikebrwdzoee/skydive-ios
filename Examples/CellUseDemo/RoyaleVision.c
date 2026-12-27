@@ -87,6 +87,28 @@ int royale_recognize(const uint8_t *p,int w,int h,int stride,double cx,double cy
     return winner(scores,count);
 }
 
+// Five dimmed samples per card. Compare different forms of one card
+// together so they cannot tie each other or hide a closer rival.
+int royale_dimmed(const uint8_t *p,int w,int h,int stride,double cx,double cy,
+                  const uint8_t *bank,int count) {
+    if(!valid(p,w,h,stride) || !bank || count<1 || count>8) return -1;
+    int scores[8];
+    for(int i=0;i<count;i++) scores[i]=1000000;
+    for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) {
+        uint8_t patch[ROYALE_FEATURE_COUNT];
+        if(!royale_sample(p,w,h,stride,cx+.007*x,cy+.007*y*w/h,.10,patch)) continue;
+        int color=0;
+        for(int j=0;j<144;j+=3) color+=abs(patch[j]-patch[j+2]);
+        if(color>48*10) continue;
+        for(int i=0;i<count;i++) for(int j=0;j<5;j++) {
+            const uint8_t *ref=bank+(i*5+j)*ROYALE_FEATURE_COUNT;
+            int score=distance(patch,ref)+(x || y ? ROYALE_FEATURE_COUNT : 0);
+            if(score<scores[i]) scores[i]=score;
+        }
+    }
+    return winner(scores,count);
+}
+
 // 100 columns with five vertical samples. A few dividers can interrupt a filled bar.
 static int meter_strip(const uint8_t *p,int w,int h,int s,double l,double r,double y) {
     if (!valid(p,w,h,s) || !(l>=0 && r<=1 && r-l>=0.25 && y>0.5 && y<0.995)) return -1;
@@ -207,7 +229,7 @@ static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t
         }
     }
     int best=winner(scores,count);
-    if(best<0 || scores[best]>=19*ROYALE_FEATURE_COUNT) return 0;
+    if(best<0 || scores[best]>=15*ROYALE_FEATURE_COUNT) return 0;
     if(matches) {
         int lane=x<w/2 ? 1 : 2;
         matches[best]|=lane;
@@ -437,21 +459,23 @@ int royale_priority(int cost,int role,int kind,int e,int reserve,int focus,int d
 // health bar. Never infer a full King from an absent bar.
 int royale_king(const uint8_t *p,int w,int h,int s,int enemy) {
     if(!valid(p,w,h,s) || (enemy!=0 && enemy!=1)) return -1;
-    int first=enemy?164:1138,last=enemy?225:1188;
+    int first=enemy?146:1138,last=enemy?209:1188;
     int rows=0,sum=0;
     for(int y=first;y<=last;y++) {
         const uint8_t *row=p+(y*h/1536)*s;
         int gold=0,fill=0,empty=0;
-        for(int x=274;x<419;x++) {
+        for(int x=274;x<426;x++) {
             const uint8_t *q=row+4*(x*w/709);
             int b=q[0],g=q[1],r=q[2];
-            if(x<301) {gold+=r>180 && g>125 && b<120; continue;}
+            if(x<313) {gold+=r>180 && g>125 && b<120; continue;}
             if(enemy) {
                 fill+=r>175 && r>g+85 && b>g+17;
                 empty+=r>50 && r<146 && r>g+22 && g<81 && b<116;
             } else {
                 fill+=b>170 && b>r+57 && g>r+39;
-                empty+=b>70 && b<150 && g<110 && b>r+22;
+                // The depleted part is brown on the festive arena.
+                empty+=(b>70 && b<150 && g<110 && b>r+22) ||
+                       (r>=81 && r<=119 && g>=65 && g<=100 && b>=54 && b<=95 && r>g && g>b);
             }
         }
         if(gold>=6 && fill>=3 && fill+empty>=103) {
@@ -459,7 +483,7 @@ int royale_king(const uint8_t *p,int w,int h,int s,int enemy) {
             sum+=100*fill/(fill+empty);
         }
     }
-    return rows>=4 ? sum/rows : -1;
+    return rows>=3 ? sum/rows : -1;
 }
 
 int royale_health(const uint8_t *p,int w,int h,int s,int index,int duo) {
@@ -468,7 +492,7 @@ int royale_health(const uint8_t *p,int w,int h,int s,int index,int duo) {
     int x0=duo?(right?514:125):(right?527:116);
     int y0=blue?(duo?972:965):(duo?(right?335:360):315);
     int length=duo?89:90;
-    int best=-1, amount=-1;
+    int best=-1, amount=-1, run=0;
     for(int y=y0-(duo?13:(blue?13:51));y<=y0+(duo?13:26);y++){
         int visible=0,level=0,gold=0;
         for(int x=-21;x<length;x++){
@@ -480,7 +504,9 @@ int royale_health(const uint8_t *p,int w,int h,int s,int index,int duo) {
             visible+=fill||blank;
             if(fill)level++;
         }
-        if(gold>=5 && visible>=length*7/10 && visible+level>best) {
+        // Ignore isolated red arena details above the bar.
+        run=(gold>=5 && visible>=length*8/10) ? run+1 : 0;
+        if(run>=2 && visible+level>best) {
             amount=100*level/visible;
             best=visible+level;
         }

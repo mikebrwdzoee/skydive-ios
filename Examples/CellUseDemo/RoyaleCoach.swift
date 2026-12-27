@@ -8,7 +8,8 @@ import SwiftUI
 struct RivalSample: Codable, Equatable, Sendable, Identifiable {
     var name: String
     var feature: [UInt8]
-    var id: String { name.lowercased() }
+    var variant: String?
+    var id: String { name.lowercased() + (variant.map { "#" + $0 } ?? "") }
     static let capacity = Int(ROYALE_MAX_RIVALS)
     static let key = "royale.rivals.v1"
     static func load() -> [Self] {
@@ -18,7 +19,7 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
               let defaults = try? JSONDecoder().decode([Self].self,from:data) else { return result }
         let hidden = UserDefaults.standard.stringArray(forKey:key + ".hidden") ?? []
         for item in defaults where item.feature.count == 144 && result.count < capacity {
-            if !hidden.contains(item.id) && !result.contains(where: { $0.id == item.id }) { result.append(item) }
+            if !hidden.contains(item.name.lowercased()) && !hidden.contains(item.id) && !result.contains(where: { $0.id == item.id }) { result.append(item) }
         }
         return result
     }
@@ -101,7 +102,7 @@ struct RivalEditor: View {
                     }
                 }
             }
-            ForEach(samples) { item in Text(item.name) }.onDelete { indices in
+            ForEach(samples) { item in Text(item.name + (item.variant.map { " · " + $0 } ?? "")) }.onDelete { indices in
                 let key = RivalSample.key + ".hidden"
                 let hidden = UserDefaults.standard.stringArray(forKey:key) ?? []
                 UserDefaults.standard.set(hidden + indices.map { samples[$0].id },forKey:key)

@@ -59,7 +59,11 @@ struct PracticeDeck: Codable, Equatable, Sendable {
                 if card.alternate == nil { merged.cards[i].alternate = sample.alternate }
                 if card.dimmed == nil { merged.cards[i].dimmed = sample.dimmed }
                 if card.ground == nil { merged.cards[i].ground = sample.ground }
-                if card.dimmedForms == nil { merged.cards[i].dimmedForms = sample.dimmedForms }
+                if let bundled = sample.dimmedForms {
+                    var forms = card.dimmedForms ?? []
+                    for ref in bundled where forms.count < 4 && !forms.contains(ref) { forms.append(ref) }
+                    merged.cards[i].dimmedForms = forms
+                }
             }
         }
         return merged
@@ -80,6 +84,13 @@ struct PracticeDeck: Codable, Equatable, Sendable {
         let w = Int32(CVPixelBufferGetWidth(pixel)), h = Int32(CVPixelBufferGetHeight(pixel))
         let stride = Int32(CVPixelBufferGetBytesPerRow(pixel))
         let bank = cards.flatMap(\.feature)
+        var dim = [UInt8]()
+        for card in cards {
+            var portraits = (card.dimmedForms ?? []).filter { $0.count == 144 }
+            if let primary = card.dimmed, primary.count == 144 { portraits.insert(primary,at:0) }
+            dim.append(contentsOf:portraits.prefix(5).flatMap { $0 })
+            dim.append(contentsOf:repeatElement(UInt8(0),count:144*max(0,5-portraits.count)))
+        }
         var features = [[UInt8]](), hand = [PracticeCard?]()
         for point in points.prefix(4) {
             var bytes = [UInt8](repeating:0,count:144)
@@ -98,20 +109,8 @@ struct PracticeDeck: Codable, Equatable, Sendable {
                 match = Int(royale_recognize(data,w,h,stride,Double(point.x),Double(point.y),
                                               bytes,variants.flatMap { $0 },Int32(cards.count)))
             }
-            if match < 0 && cards.contains(where: { $0.dimmed?.count == 144 }) {
-                let dim = cards.map { $0.dimmed?.count == 144 ? ($0.dimmed ?? $0.feature) : $0.feature }
-                match = Int(royale_match(bytes,dim.flatMap { $0 },Int32(cards.count)))
-            }
-            // A grayscale Evolution and a grayscale base portrait can have
-            // different art. Resolve by identity before checking affordability.
-            if match < 0 && ok {
-                let candidates = cards.indices.filter { i in
-                    guard let forms = cards[i].dimmedForms else { return false }
-                    return forms.prefix(4).contains { ref in
-                        ref.count == 144 && royale_match(bytes,ref,1) == 0
-                    }
-                }
-                if candidates.count == 1, let i = candidates.first { match = i }
+            if match < 0 && ok && !dim.isEmpty {
+                match = Int(royale_dimmed(data,w,h,stride,Double(point.x),Double(point.y),dim,Int32(cards.count)))
             }
             // The Empress changes cost and targets with her portrait.
             // Keep the same deck ID so a form change is not a confirmed play.

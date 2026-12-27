@@ -10,10 +10,27 @@ static void bar(int x,int y,int span,int depth){
  for(int j=y;j<y+depth;j++)for(int i=x-span/2;i<x+span/2;i++)img[j][i][2]=255;
 }
 static int check(const uint8_t *bank,int n){return royale_arena(&img[0][0][0],W,H,W*4,bank,n);}
+static void check_dimmed(void){
+ const uint8_t *p=&img[0][0][0];
+ uint8_t bank[10*144]={0};
+ for(int y=0;y<H;y++) for(int x=0;x<W;x++){
+   uint8_t shade=((x/12+y/12)%2)?95:210;
+   memset(img[y][x],shade,3);
+ }
+ assert(royale_sample(p,W,H,W*4,.5,.88,.10,bank+9*144));
+ memcpy(bank+5*144,bank+9*144,144);
+ assert(royale_dimmed(p,W,H,W*4,.5,.88,bank,2)==1);
+ memcpy(bank,bank+9*144,144);
+ assert(royale_dimmed(p,W,H,W*4,.5,.88,bank,2)==-1);
+ assert(royale_dimmed(p,W,H,W*4,.5,.88,bank,9)==-1);
+ memset(img,0,sizeof img);
+ assert(royale_dimmed(p,W,H,W*4,.5,.88,bank,2)==-1);
+ puts("PASS: dimmed variants, competing identities, bounds and blanks");
+}
 static void check_health(void){
  const uint8_t *p=&img[0][0][0];
  const uint8_t gold[]={30,190,240},blue[]={250,190,40},red[]={96,44,240};
- const uint8_t blue_empty[]={110,80,60},red_empty[]={69,40,85};
+ const uint8_t blue_empty[]={110,80,60},festive[]={73,83,100},red_empty[]={69,40,85};
  assert(royale_health(NULL,W,H,W*4,0,0)==-1);
  assert(royale_health(p,W,H,W*4,4,0)==-1);
  for(int duo=0;duo<=1;duo++)for(int i=0;i<4;i++){
@@ -35,11 +52,11 @@ static void check_health(void){
  }
  memset(img,0,sizeof img);
  for(int enemy=0;enemy<=1;enemy++){
-  int y0=enemy?190:1155;
+  int y0=enemy?152:1160;
   for(int hp=10;hp<=100;hp+=10){
    memset(img,0,sizeof img);
-   for(int y=y0;y<y0+6;y++)for(int x=301;x<419;x++){
-    const uint8_t *color=x-301<hp*118/100?(enemy?red:blue):(enemy?red_empty:blue_empty);
+   for(int y=y0;y<y0+6;y++)for(int x=313;x<426;x++){
+    const uint8_t *color=x-313<hp*113/100?(enemy?red:blue):(enemy?red_empty:festive);
     memcpy(img[y*H/1536][x*W/709],color,3);
    }
    assert(royale_king(p,W,H,W*4,enemy)==-1);
@@ -168,6 +185,7 @@ int main(){
  assert(details[1]>500 && details[3]==-1);
  assert(details[0]<395 && details[2]>=5 && details[2]<=30);
  memset(img,0,sizeof img);
+ check_dimmed();
  check_health();
  assert(check(NULL,0)==0);
  bar(140,780,44,7);assert(check(NULL,0)==(1|(1<<12)|(1<<18)));

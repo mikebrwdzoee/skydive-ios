@@ -62,6 +62,15 @@ import CoreVideo
         for tick in 39...51 { observe(equalized,tick) }
         precondition(!state.behind && state.pressure == 1 && state.note.contains("Enemy right"))
         state = TowerState()
+        let almostGone = arena([100,0,0,100])
+        observe(almostGone,52)
+        observe(almostGone,53)
+        precondition(state.critical && !state.canPump && state.rocketFinish == 0)
+        observe(almostGone,54)
+        precondition(state.rocketFinish == 1 && !state.behind)
+        observe(covered,55)
+        precondition(state.rocketFinish == 0)
+        state = TowerState()
         let duo = arena([90,20,10,90],duo:true)
         observe(duo,52,code:2)
         observe(duo,53,code:2)
@@ -205,6 +214,8 @@ import CoreVideo
         }
         precondition(plan.nearCap && plan.towers.pressure == 2)
         precondition(choice([bow,spell,barrel]).location.contains("Split"))
+        precondition(choice([pump,spell,melee,tank]).name != pump.name)
+        precondition(choice([pump,electro,melee,tank]).name != pump.name)
         let invest = choice([tank,pump,bow,electro])
         precondition(invest.slot == 2 && invest.x > 0.5)
         plan.played(pump.name,lane:2,context:"open-pump")
@@ -235,8 +246,15 @@ import CoreVideo
         plan.towers.update(field,code:0,time:now.addingTimeInterval(-0.3))
         plan.towers.update(field,code:0,time:now)
         plan.rocketLane = 2
+        plan.far = 2
         let splash = choice([rocket,spell])
         precondition(splash.slot == 1 && splash.y < 0.28 && splash.x > 0.5)
+        plan.far = 3
+        precondition(choice([rocket,spell]).slot != 1)
+        plan.far = 0
+        plan.remember("Balloon")
+        precondition(choice([rocket,spell]).slot != 1)
+        precondition(choice([rocket,bow]).slot == 1)
         plan.observe(1,kinds:[5,0],at:now)
         precondition(choice([rocket,spell],5).slot != 1)
         let eight = [electro,monk,bow,rocket,tank,pump,melee,spell]
