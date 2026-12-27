@@ -11,15 +11,15 @@ on:
 permissions:
   contents: read
 jobs:
-  practice:
-    runs-on: macos-26-intel
+  scanner:
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
-      - name: Check Swift syntax and run offline practice scenarios
+      - name: Check frame processing with address and undefined behavior sanitizers
         run: |
           src=Examples/CellUseDemo
-          xcrun swiftc -parse "$src/RoyaleCoach.swift" "$src/PracticeTaps.swift"
-          bash Scripts/test-royale.sh
-          clang -std=c11 -Wall -Wextra -Werror -I"$src" Tests/RoyaleArena.c "$src/RoyaleVision.c" -lm -o /tmp/test-arena
-          /tmp/test-arena
+          for test in Scripts/test-royale.c Tests/RoyaleArena.c; do
+            cc -std=c11 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -I"$src" "$test" "$src/RoyaleVision.c" -lm -o "$RUNNER_TEMP/scanner"
+            "$RUNNER_TEMP/scanner"
+          done

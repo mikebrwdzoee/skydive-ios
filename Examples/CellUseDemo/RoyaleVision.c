@@ -719,11 +719,13 @@ int royale_flight(const uint8_t *p,int w,int h,int stride,int32_t *state,int ms)
             slats+=r>90 && r<240 && r>g+20 && g>b+25;
             band+=r>80 && r<205 && abs(r-g)<22 && abs(g-b)<22;
         }
-        if(gold<6 && !(green>=2 && slats>=30 && band>=10)) return 0;
+        // Bright streaks can look gold even without a metal band.
+        if(band<6 || (gold<6 && !(green>=2 && slats>=30 && band>=10))) return 0;
     }
     // Partial arcs cannot constrain both landing coordinates as well.
-    double priorX=!launched?0.80:(track[2]<=3?0.30:0.025);
-    double priorY=!launched?0.30:(track[2]<=3?0.10:0.006);
+    // Scale with the number of observations, just like the summed error.
+    double priorX=!launched?0.16*track[2]:(track[2]<=3?0.30:0.025);
+    double priorY=!launched?0.06*track[2]:(track[2]<=3?0.10:0.006);
     double error=1e12;
     int across=0,depth=0;
     for(int x=12;x<=45;x++) for(int y=100;y<=154;y++) {

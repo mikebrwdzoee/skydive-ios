@@ -180,7 +180,8 @@ static void flight(void) {
  }
  // An occluded launch needs a descending arc and visible barrel details.
  const int fragment[][2]={{31,66},{30,71},{29,76},{27,81},{26,88}};
- for(int style=0;style<3;style++){
+ // Plain, gold with band, green with band, and a gold streak without a band.
+ for(int style=0;style<4;style++){
   memset(state,0,sizeof state);
   int hit=0;
   for(int i=0;i<5;i++){
@@ -189,14 +190,14 @@ static void flight(void) {
    projectile(x,y);
    if(style)for(int j=-2;j<=2;j++)for(int k=-1;k<=1;k++){
     uint8_t *q=img[(y+j)*H/208][(x+k)*W/96];
-    if(style==1){q[2]=255;q[1]=185;}
+    if(style!=2){q[2]=255;q[1]=185;}
     else {q[2]=85;q[1]=155;}
    }
-   if(style==2)for(int j=-3;j<=3;j++)for(int k=-3;k<=3;k+=6)
+   if(style==1 || style==2)for(int j=-3;j<=3;j++)for(int k=-3;k<=3;k+=6)
     memset(img[(y+j)*H/208][(x+k)*W/96],125,3);
    hit|=royale_flight(&img[0][0][0],W,H,W*4,state,100);
   }
-  assert(hit==(style!=0));
+  assert(hit==(style==1 || style==2));
  }
  // Replay of a launch over the enemy King that was still airborne at
  // 1.8 seconds. Both directions should predict a center drop before impact.
