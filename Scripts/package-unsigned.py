@@ -40,9 +40,18 @@ for name in names[2:]:
     cards = json.loads(resources[name])
     own = name == "ArenaSamples.json"
     require(len(cards) == 8 if own else 16 <= len(cards) <= 256, name)
-    require(len({c["name"].strip().lower() for c in cards}) == len(cards), "duplicate names")
+    # RivalSample.id distinguishes poses such as Hog Rider#stride and
+    # Hog Rider#swing. The hand still needs eight distinct card names.
+    identities = set()
     for card in cards:
         require(card["name"].strip() and feature(card["feature"]), name)
+        identity = card["name"].strip().lower()
+        if not own and "variant" in card:
+            variant = card["variant"]
+            require(isinstance(variant, str) and variant.strip(), "empty rival variant")
+            identity += "#" + variant.strip()
+        require(identity not in identities, "duplicate card or rival variant")
+        identities.add(identity)
         if own:
             uuid.UUID(card["id"])
             require(type(card["cost"]) is int and 1 <= card["cost"] <= 10 and
