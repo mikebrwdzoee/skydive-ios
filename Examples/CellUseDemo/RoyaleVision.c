@@ -229,7 +229,7 @@ static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t
         }
     }
     int best=winner(scores,count);
-    if(best<0 || scores[best]>=15*ROYALE_FEATURE_COUNT) return 0;
+    if(best<0 || scores[best]>=15*ROYALE_FEATURE_COUNT) return -1;
     if(matches) {
         int lane=x<w/2 ? 1 : 2;
         matches[best]|=lane;
@@ -242,7 +242,11 @@ static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t
         if(edge>=w*12/100 && edge<=w*32/100 && y>=h*48/100 && y<=h*565/1000)
             matches[best]|=lane<<6;
     }
-    return best<16 ? 4<<(best<8 ? best : best+12) : 0;
+    return best;
+}
+
+static int legacy_bit(int best) {
+    return best>=0 && best<16 ? 4<<(best<8 ? best : best+12) : 0;
 }
 
 static int region(int x,int y,int w,int h) {
@@ -338,7 +342,7 @@ int royale_scan(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count
             }
             if (count && budget>0) {
                 budget--;
-                int sample=identify(p,w,h,s,x,y,bank,count,matches);
+                int sample=legacy_bit(identify(p,w,h,s,x,y,bank,count,matches));
                 mask|=sample;
                 if(perLane) perLane[lane]|=sample;
             }
@@ -355,10 +359,24 @@ int royale_scan(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count
             if (span<w*3/100 || span>w/10 || mid<=w/10 || mid>=9*w/10) continue;
             if (!enemy_red(row+step*s+mid*4) ||
                 enemy_red(row-4*step*s+mid*4) || enemy_red(row+4*step*s+mid*4)) continue;
-            mask|=region(mid,y,w,h);
+            // While a troop is selected the river boundary fragments into
+            // short red runs. In that strip require a badge or visual match.
+            int river=y>=h*449/1000 && y<=h*469/1000;
+            int flags=region(mid,y,w,h);
+            // The health bar extends right of its level badge. On the
+            // right lane its midpoint can falsely imply an outside path.
+            for(int k=0;k<n;k++) {
+                if(abs(by[k]-y)<=6*d && left>=bx[k] && left-bx[k]<=10*d) {
+                    flags=region(bx[k],by[k],w,h);
+                    break;
+                }
+            }
+            if(!river) mask|=flags;
             if (count && budget>0) {
                 budget--;
-                int sample=identify(p,w,h,s,mid,y,bank,count,matches);
+                int best=identify(p,w,h,s,mid,y,bank,count,matches);
+                if(river && best>=0) mask|=flags;
+                int sample=legacy_bit(best);
                 mask|=sample;
                 if(perLane) perLane[mid<w/2 ? 0 : 1]|=sample;
             }

@@ -208,6 +208,20 @@ int main(){
  check_dimmed();
  check_health();
  assert(check(NULL,0)==0);
+ // The placement boundary can fragment into short red runs at the river.
+ bar(74,714,32,7);bar(487,714,40,7);bar(634,714,38,7);
+ assert(check(NULL,0)==0);
+ level(160,714);
+ assert((check(NULL,0)&3)==1);
+ memset(img,0,sizeof img);
+ // One right-lane rider. Its bar midpoint crosses the wide-path cutoff.
+ level(558,850);bar(589,847,38,7);
+ int normal=check(NULL,0);
+ assert(((normal>>18)&3)==2 && ((normal>>20)&3)==0);
+ level(610,805);
+ assert(((check(NULL,0)>>20)&3)==2);
+ memset(img,0,sizeof img);
+ puts("PASS: river boundary, badge-backed crossing and right-lane path");
  bar(140,780,44,7);assert(check(NULL,0)==(1|(1<<12)|(1<<18)));
  bar(540,890,46,8);assert(check(NULL,0)==(3|(3<<12)|(1<<18)));
  memset(img,0,sizeof img);
@@ -233,6 +247,13 @@ int main(){
  memcpy(large+255*144,bank+144,144);
  assert(royale_scan(&img[0][0][0],W,H,W*4,large,256,lanes,details,matches)==1024);
  assert(matches[255]==1 && lanes[1]==0);
+ // Even references beyond the legacy mask can confirm a river crossing.
+ for(int y=486;y<585;y++) memcpy(img[y+213],img[y],sizeof img[y]);
+ memset(img+486,0,99*sizeof img[0]);
+ assert(royale_scan(&img[0][0][0],W,H,W*4,large,256,lanes,details,matches)==1);
+ assert(matches[255]==1);
+ for(int y=486;y<585;y++) memcpy(img[y],img[y+213],sizeof img[y]);
+ memset(img+699,0,99*sizeof img[0]);
  // Same appearance at tower depth on each side. A bridge match alone
  // must not qualify as a tower hit.
  for(int y=486;y<585;y++){
