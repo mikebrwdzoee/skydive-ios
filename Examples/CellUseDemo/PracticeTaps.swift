@@ -176,8 +176,9 @@ import DeviceHubMedia
             (target.location == "Rocket low tower" ?
                 coach.plan.towers.rocketFinish == (target.y < 0.2 ? 3 : lane) :
                 coach.plan.rocketLane == lane)
+        let aim = coach.plan.siegeAim(lane)
         let siegeRocket = name == "rocket" && target.location == "Rocket bridge X-Bow" &&
-            coach.plan.canRocketSiege(lane) && (0.38...0.39).contains(target.y)
+            aim?.x == target.x && aim?.y == target.y
         let rocket = towerRocket || siegeRocket
         let wanted = target.slot == slot+1 && current?.name == target.name &&
             (0.1...0.9).contains(target.x) &&

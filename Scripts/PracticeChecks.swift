@@ -255,6 +255,23 @@ import CoreVideo
         shield.protection(ready:true,threats:2,elixir:1,at:deployed.addingTimeInterval(8))
         precondition(!shield.protect)
         let rocket = PracticeCard(name:"Rocket",cost:6,role:1,feature:[])
+        // The 44 HP loss: a nearby support unit cannot justify a nonlethal
+        // Rocket. Repeated low reads on the other side still allow a finish.
+        plan = PushPlan()
+        plan.solo = true
+        plan.rocketLane = 1
+        let threatened = arena([88,1,15,90])
+        let finishable = arena([88,1,15,4])
+        for tick in 0...2 {
+            plan.towers.update(threatened,code:0,time:now.addingTimeInterval(Double(tick)*0.25))
+        }
+        precondition(plan.towers.critical && plan.towers.visibleEnemy(1))
+        precondition(choice([rocket,spell]) == .waiting)
+        for tick in 3...7 {
+            plan.towers.update(finishable,code:0,time:now.addingTimeInterval(Double(tick)*0.25))
+        }
+        let finishCue = choice([rocket,spell,pump])
+        precondition(finishCue.slot == 1 && finishCue.x > 0.5 && finishCue.location == "Rocket low tower")
         plan = PushPlan()
         plan.solo = true
         plan.observe(2,kinds:[0,8],at:now)
@@ -290,6 +307,15 @@ import CoreVideo
             plan.bridgeSiege = side
             let hit = response()
             precondition(hit.slot == 2 && (hit.x < 0.5) == (side == 1) && (0.38...0.39).contains(hit.y))
+            plan.bridgeSiege = side << 2
+            let outside = response()
+            precondition(outside.slot == 2 && abs(outside.x-0.5) > abs(hit.x-0.5))
+            plan.bridgeSiege = 16
+            if side == 1 { precondition(response().slot == 2 && response().y > hit.y) }
+            else { precondition(response() == .waiting) }
+            plan.bridgeSiege = side | (side << 2)
+            precondition(response() == .waiting)
+            plan.bridgeSiege = side
             precondition(choice([monk,rocket,spell,electro],8).slot == 1)
             plan.played("Rocket",lane:side,context:plan.context("Rocket",true,8))
             precondition(plan.covered[side-1].timeIntervalSinceNow > 4 && response() == .waiting)
@@ -304,6 +330,12 @@ import CoreVideo
         let awkward = PracticeReading(features:[],hand:[tank,rocket,spell,pump],elixir:9,tip:nil)
         precondition(deck.cue(awkward,lanes:0,plan:plan) == .waiting)
         precondition(choice([tank,rocket,spell,pump]).name == "Golem")
+        plan.played(pump.name,lane:2,context:"open-pump")
+        let supported = PracticeReading(features:[],hand:[tank,rocket,spell,bow],elixir:9,tip:nil)
+        precondition(deck.cue(supported,lanes:0,plan:plan) == .waiting)
+        plan.meter(9,at:now.addingTimeInterval(-1.5))
+        plan.meter(9,at:now)
+        precondition(deck.cue(supported,lanes:0,plan:plan).name == "Golem")
         let eight = [electro,monk,bow,rocket,tank,pump,melee,spell]
         precondition(eight.reduce(0) { $0 + $1.cost } == 40)
         // Battle log fixtures describe risk, not the enemy's play order.

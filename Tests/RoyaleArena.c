@@ -173,20 +173,22 @@ static void flight(void) {
 static void check_bridge(void){
  const uint8_t *p=&img[0][0][0];
  uint8_t bank[144],matches[1],bridge[1];
- for(int i=0;i<4;i++){
-  int x=i==0?122:(i==1?540:270), y=i==3?815:527;
+ const int cases[][3]={{122,527,1},{540,527,2},{270,527,0},{270,815,0},
+                       {85,527,4},{577,527,8},{301,559,16},{301,527,0}};
+ for(size_t i=0;i<sizeof cases/sizeof cases[0];i++){
+  int x=cases[i][0],y=cases[i][1];
   memset(img,0,sizeof img);
-  level(x,y);
+  if(cases[i][2]==16) bar(x,y,44,7); else level(x,y);
   for(int j=15;j<88;j++)for(int k=-34;k<35;k++)
    for(int ch=0;ch<3;ch++)img[y+j][x+k][ch]=((k+36)/9+j/10)%2*180+40;
   assert(royale_sample(p,W,H,W*4,(double)x/W,(y+.06*W)/H,.08,bank));
   bridge[0]=3;
   royale_scan_bridge(p,W,H,W*4,bank,1,NULL,NULL,matches,bridge);
-  assert((matches[0]&3)==(i==1?2:1));
-  assert(bridge[0]==(i==0?1:i==1?2:0));
+  assert((matches[0]&3)==(x>360?2:1));
+  assert(bridge[0]==cases[i][2]);
  }
  memset(img,0,sizeof img);
- puts("PASS: both bridge placements tied to matching badges, center and deep contacts excluded");
+ puts("PASS: five bridge placements tied to matching targets, off-target contacts excluded");
 }
 int main(){
  check_bridge();

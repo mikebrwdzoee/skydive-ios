@@ -62,10 +62,18 @@ struct PushPlan {
     var freshHog = 0
     var rocketLane = 0
     var bridgeSiege = 0
-    func canRocketSiege(_ lane:Int) -> Bool {
-        solo && (1...2).contains(lane) && bridgeSiege == lane && danger == lane &&
-            types[lane-1] == Self.xbow && deep == 0 && towerRoll == 0 &&
-            !mixed[lane-1] && covered[lane-1] <= Date()
+    func siegeAim(_ lane:Int) -> (x:Double,y:Double)? {
+        guard solo, (1...2).contains(lane), danger == lane, types[lane-1] == Self.xbow,
+              deep == 0, towerRoll == 0, !mixed[lane-1], covered[lane-1] <= Date() else { return nil }
+        // Only a single stable location in the threatened lane is valid.
+        switch (lane,bridgeSiege) {
+        case (1,1): return (153.0/709,593.0/1536)
+        case (2,2): return (556.0/709,593.0/1536)
+        case (1,4): return (112.0/709,593.0/1536)
+        case (2,8): return (597.0/709,593.0/1536)
+        case (1,16): return (299.0/709,621.0/1536)
+        default: return nil
+        }
     }
     var close = 0
     var deep = 0

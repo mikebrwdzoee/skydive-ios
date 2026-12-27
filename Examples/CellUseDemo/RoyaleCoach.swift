@@ -258,7 +258,7 @@ struct RoyaleCoach {
         var goblins = [false,false]
         var hogApproach = 0
         var projectiles = 0
-        plan.bridgeSiege = priorBridge & bridge
+        plan.bridgeSiege = priorBridge == bridge ? bridge : 0
         priorBridge = bridge
         plan.rocketLane = 0
         for side in 0..<2 {

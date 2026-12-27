@@ -70,13 +70,12 @@ extension PracticeDeck {
         let siege = defense && threat == PushPlan.xbow
         // A ground blocker is cheaper before lock. With no quick blocker,
         // target only the verified offensive building, never a guessed lane.
-        if siege && plan.canRocketSiege(side),
+        if siege, let aim = plan.siegeAim(side),
            let slot = cards.firstIndex(where:{ $0?.name.lowercased() == "rocket" }),
            let card = cards[slot], reading.elixir >= card.cost,
            !cards.contains(where:{ ["monk","lumberjack","knight","valkyrie","mini p.e.k.k.a"].contains($0?.name.lowercased() ?? "") }),
            (!plan.expectBait || reading.elixir >= card.cost + 3) {
-            return ArenaCue(slot:slot+1,name:card.name,x:(side == 1 ? 153.0 : 556.0)/709,
-                            y:593.0/1536,location:"Rocket bridge X-Bow")
+            return ArenaCue(slot:slot+1,name:card.name,x:aim.x,y:aim.y,location:"Rocket bridge X-Bow")
         }
         let evolvedBones = defense && threat == PushPlan.evoSkeletons
         let weak = defense && side > 0 && !crowd && (1...24).contains(plan.health[side-1])
@@ -90,6 +89,16 @@ extension PracticeDeck {
         let baitReserve = cards.contains { $0?.name.lowercased() == "barbarian barrel" } ? 2 : 3
         let cheapCover = cards.contains { $0?.name.lowercased() == "archers" && reading.elixir >= 3 }
         if !defense && !follow && !plan.quiet && !capped && plan.startTime != nil { return .waiting }
+        // After a Collector, keep the ninth pip for a supported rear push
+        // while the meter settles. Don't cycle the only available escort.
+        if plan.solo && !defense && !follow && plan.quiet && !plan.counter &&
+            plan.pumpUntil > Date() && !capped && reading.elixir == 9 &&
+            !plan.towers.critical && !plan.towers.behind && plan.towers.exposed == 0 &&
+            !plan.expectSiege && !plan.expectAir && !plan.expectBait && anticipated == 0 &&
+            cards.contains(where: { $0?.name.lowercased() == "golem" }) &&
+            cards.contains(where: { ["archers","electro dragon"].contains($0?.name.lowercased() ?? "") }) {
+            return .waiting
+        }
         if !defense && !follow && intent == 2 {
             // Build a reserve before starting a push. Don't spend the eighth pip on a lone support.
             if reading.elixir < 8 { return .waiting }
@@ -215,7 +224,7 @@ extension PracticeDeck {
             }
             // Don't empty the bank on a tank when all three known
             // follow-ups are spells or economy. Keep unknown draws neutral.
-            if n == "golem" && reading.elixir < 10 && cards.count == 4 && cards.allSatisfy({
+            if plan.solo && n == "golem" && reading.elixir < 10 && cards.count == 4 && cards.allSatisfy({
                 ["golem","rocket","tornado","elixir collector"].contains($0?.name.lowercased() ?? "")
             }) && plan.nextCard == nil && !plan.late { continue }
             if kind == 4 && plan.towers.exposed != 0 && !plan.late && cards.contains(where: { $0?.name.lowercased() == "archers" }) { continue }

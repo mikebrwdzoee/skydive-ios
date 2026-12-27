@@ -352,9 +352,14 @@ int royale_scan_bridge(const uint8_t *p,int w,int h,int s,const uint8_t *bank,in
                 budget--;
                 int best=identify(p,w,h,s,x,y,bank,count,matches);
                 // The badge sits above and left of the building on BOTH sides.
-                // Health bars, mid-lane buildings and other badges cannot authorize a shot.
-                if(bridge && best>=0 && abs(x*720/w-(lane ? 540 : 122))<=16 &&
-                   abs(y*1558/h-527)<=16) bridge[best]|=1<<lane;
+                // Use the exact matched sample rather than another badge in that lane.
+                if(bridge && best>=0) {
+                    int cx=x*720/w,cy=y*1558/h;
+                    if(abs(cy-527)<=16) {
+                        if(abs(cx-(lane ? 540 : 122))<=16) bridge[best]|=1<<lane;
+                        if(abs(cx-(lane ? 577 : 85))<=16) bridge[best]|=4<<lane;
+                    }
+                }
                 int sample=legacy_bit(best);
                 mask|=sample;
                 if(perLane) perLane[lane]|=sample;
@@ -388,6 +393,10 @@ int royale_scan_bridge(const uint8_t *p,int w,int h,int s,const uint8_t *bank,in
             if (count && budget>0) {
                 budget--;
                 int best=identify(p,w,h,s,mid,y,bank,count,matches);
+                // Inside-left replay has a readable bar but an obscured badge.
+                // Its own crop must match. No extrapolation to the other side.
+                if(bridge && best>=0 && abs(mid*720/w-301)<=14 && abs(y*1558/h-558)<=12)
+                    bridge[best]|=16;
                 if(river && best>=0) mask|=flags;
                 int sample=legacy_bit(best);
                 mask|=sample;
