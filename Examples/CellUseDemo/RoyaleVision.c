@@ -688,7 +688,7 @@ int royale_flight(const uint8_t *p,int w,int h,int stride,int32_t *state,int ms)
     // Centered offsets prevent direction changes from moving the prediction.
     // A full flight from the King includes a slow rise before the descent.
     // Keep the shorter timeout for fragments first seen on the board.
-    bool launched=track[3]<=46 && track[6]<=14;
+    bool launched=track[3]<=43 && track[6]<=14;
     if(track[2]>(launched?96:48) || track[7]>(launched?2850:1800)){track[2]=0;return 0;}
     int d=lateral*lateral;
     track[10]+=d;track[11]+=d*lateral;track[12]+=d*d;
@@ -698,7 +698,7 @@ int royale_flight(const uint8_t *p,int w,int h,int stride,int32_t *state,int ms)
     // trail or an impact. Require a longer approach if launch was hidden.
     if(!launched && (track[2]<5 || elapsed<380 || track[3]>74 || track[6]>19)) return 0;
     if(track[2]<3 || (launched && elapsed<500) || fall<14 || track[3]>92 || by<58 || by>134 ||
-       lateral<12 || lateral>39 || lateral-track[6]<3 ||
+       lateral<12 || lateral>39 || lateral-track[6]<(launched?3:2) ||
        fall*1000<elapsed*(launched?21:32)) return 0;
     // In 96 x 208 coordinates, horizontal progress is nearly linear;
     // vertical screen motion includes the projectile arc. Fit both observed
@@ -707,15 +707,19 @@ int royale_flight(const uint8_t *p,int w,int h,int stride,int32_t *state,int ms)
     // Preserve the short arc for fast throws and sparse observations.
     bool longArc=launched && elapsed>=600 && track[2]>=7 && (lateral-track[6])*1000<=elapsed*16;
     double bend=longArc?120.0:94.0;
-    // When launch was obscured require the gold highlights on the
-    // moving object itself. A red streak at the bridge is insufficient.
+    // When launch was obscured look for gold highlights or green
+    // paint, wooden slats and a metal band on the moving object.
     if(!launched) {
-        int gold=0;
+        int gold=0,green=0,slats=0,band=0;
         for(int y=by-5;y<by+5;y++) for(int x=bx-5;x<bx+5;x++) {
             int rgb=state[y*W+x];
-            gold+=(rgb>>16)>=248 && ((rgb>>8)&255)>=150 && (rgb&255)<170;
+            int r=rgb>>16,g=(rgb>>8)&255,b=rgb&255;
+            gold+=r>=248 && g>=150 && b<170;
+            green+=g>r+12 && g>b+20 && g>76;
+            slats+=r>90 && r<240 && r>g+20 && g>b+25;
+            band+=r>80 && r<205 && abs(r-g)<22 && abs(g-b)<22;
         }
-        if(gold<6) return 0;
+        if(gold<6 && !(green>=2 && slats>=30 && band>=10)) return 0;
     }
     // Partial arcs cannot constrain both landing coordinates as well.
     double priorX=!launched?0.80:(track[2]<=3?0.30:0.025);
