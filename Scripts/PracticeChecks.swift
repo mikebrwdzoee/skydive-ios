@@ -303,6 +303,49 @@ import CoreVideo
             precondition(air.name == "Archers" && (air.x < 0.5) != (side == 1))
         }
         print("PASS: mirrored Golem escorts, weak tower and opposite air pressure")
+        // Slot two raised, ten elixir, one right-lane badge, health hidden by
+        // the deployment overlay. The normal planning pass abstains.
+        var pending = PlayTracker()
+        let leftArchers = ArenaCue(slot:2,name:bow.name,x:0.32,y:0.68,location:"Left ranged defense")
+        for side in 1...2 {
+            var overlay = PushPlan()
+            overlay.solo = true
+            overlay.badgeCounts[side-1] = 1
+            overlay.track(side == 2 ? [0,312,-1,-1] : [312,0,-1,-1],at:now)
+            overlay.observe(side << 10,kinds:[0,0],at:now)
+            let hand = PracticeReading(features:[],hand:[tank,bow,melee,rocket],elixir:10,tip:nil)
+            let live = deck.cue(hand,lanes:side,plan:overlay)
+            precondition(live == .waiting)
+            pending.start(slot:1,card:bow,amount:10,at:now,cue:leftArchers)
+            let frame = now.addingTimeInterval(0.32)
+            let target = pending.placement(live,at:frame,plan:overlay,amount:10)
+            precondition(target.slot == 2 && target.name == bow.name && (target.x < 0.5) == (side == 1))
+            precondition((0.48...0.74).contains(target.y))
+            precondition(pending.observe(at:frame,raised:1,boundary:true,current:bow.id,amount:10,
+                                         stillWanted:target.slot == 2,fresh:true) == .place)
+            precondition(pending.observe(at:now.addingTimeInterval(0.65),raised:nil,boundary:false,
+                                         current:spell.id,amount:7,stillWanted:false,fresh:true) == .confirmed)
+            pending.start(slot:1,card:bow,amount:10,at:now,cue:leftArchers)
+            overlay.types[side-1] = PushPlan.skeletons
+            precondition(pending.placement(.waiting,at:frame,plan:overlay,amount:10) == .waiting)
+        }
+        for unit in [bow,melee,electro,monk,tank,rocket,pump,spell,barrel] {
+            let selected = ArenaCue(slot:2,name:unit.name,x:0.31,y:0.65,location:"Left")
+            pending.start(slot:1,card:unit,amount:10,at:now,cue:selected)
+            let troop = [bow,melee,electro,monk,tank].contains(unit)
+            let frame = now.addingTimeInterval(0.4)
+            precondition(pending.placement(.waiting,at:frame,plan:PushPlan(),amount:10) == (troop ? selected : .waiting))
+            precondition(pending.placement(.waiting,at:frame,plan:PushPlan(),amount:9) == .waiting)
+            precondition(pending.placement(.waiting,at:now.addingTimeInterval(2),plan:PushPlan(),amount:10) == .waiting)
+            var cancels = 0
+            for tick in 1...30 {
+                let action = pending.observe(at:now.addingTimeInterval(Double(tick)*0.2),raised:1,boundary:true,
+                                             current:unit.id,amount:10,stillWanted:false,fresh:true)
+                if action == .release { cancels += 1 } else { precondition(action == .wait) }
+            }
+            precondition(cancels == 1)
+        }
+        print("PASS: raised Archers placement on both sides, bounded cancellation across nine cards")
         // The 44 HP loss: a nearby support unit cannot justify a nonlethal
         // Rocket. Repeated low reads on the other side still allow a finish.
         plan = PushPlan()

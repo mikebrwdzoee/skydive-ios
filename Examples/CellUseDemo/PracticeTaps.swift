@@ -19,6 +19,8 @@ import DeviceHubMedia
     private var tracker = PlayTracker()
     private var protectedMonk = Date.distantPast
     private var selectedAt:Date?
+    private var cancelledCard:UUID?
+    private var retryAfter = Date.distantPast
     private var attempted:(String,Int,String)?
     private var next = Date.distantPast
     private(set) var armed = false
@@ -44,6 +46,7 @@ import DeviceHubMedia
     func arm() {
         tracker = PlayTracker()
         selectedAt = nil
+        cancelledCard = nil
         attempted = nil
         confirmed = nil
         placementMS = 0
@@ -154,8 +157,12 @@ import DeviceHubMedia
                     "/4 cards · " + (coach.plan.danger != 0 ? "defending" : "watching")
                 return nil
             }
+            if cancelledCard == card.id && stamp < retryAfter {
+                diagnostic = "Waiting after cancelled " + card.name
+                return nil
+            }
             let point = deck.points[slot]
-            tracker.start(slot:slot,card:card,amount:read.elixir,at:stamp)
+            tracker.start(slot:slot,card:card,amount:read.elixir,at:stamp,cue:cue)
             selectedAt = Date()
             diagnostic = "Selecting " + card.name
             do { try await tap(Double(point.x),Double(point.y)) }
@@ -166,7 +173,7 @@ import DeviceHubMedia
         let slot = tracker.slot
         guard calibrated(slot) else { return nil }
         let current = read.hand[slot]
-        let target = coach.previousCue
+        let target = tracker.placement(coach.previousCue,at:stamp,plan:coach.plan,amount:read.elixir)
         let lane = target.x < 0.5 ? 1 : 2
         let name = current?.name.lowercased() ?? ""
         let spell = name == "barbarian barrel" || name == "tornado"
@@ -195,6 +202,7 @@ import DeviceHubMedia
                                      amount:read.elixir,stillWanted:wanted,fresh:valid())
         switch action {
         case .wait:
+            if tracker.released { diagnostic = "Waiting for selection to clear"; return nil }
             diagnostic = raised != nil ? "Checking selected card" : "Checking hand change"
         case .confirmed:
             confirmed = attempted
@@ -207,6 +215,9 @@ import DeviceHubMedia
             next = stamp.addingTimeInterval(0.18)
             diagnostic = "Reading new hand"
         case .release:
+            cancelledCard = tracker.cardID
+            retryAfter = stamp.addingTimeInterval(2)
+            selectedAt = nil
             let point = deck.points[slot]
             diagnostic = "Target changed · clearing selection"
             do { try await tap(Double(point.x),Double(point.y)) }

@@ -95,11 +95,39 @@ struct PlayTracker {
     private var cost = 0
     private var neutral = 0
     private var selected = 0
-    private var released = false
+    private(set) var released = false
+    private var selection = ArenaCue.waiting
 
-    mutating func start(slot:Int, card:PracticeCard, amount:Int, at time:Date) {
+    // The red placement overlay can hide a health bar for one scan. Keep a
+    // confirmed troop choice briefly, but never reuse spell or building aim.
+    func placement(_ live:ArenaCue, at time:Date, plan:PushPlan, amount:Int) -> ArenaCue {
+        guard live == .waiting, !released, placements == 0,
+              (0...1.25).contains(time.timeIntervalSince(sent)),
+              selection.slot == slot+1, amount >= before, amount >= cost,
+              plan.towerRoll == 0, plan.lane == 0,
+              ["archers","electro dragon","monk","lumberjack","golem"].contains(selection.name.lowercased())
+        else { return live }
+        if plan.danger == 0 && plan.far == 0 && !plan.towers.kingAtRisk {
+            return selection
+        }
+        // A single unidentified approach is not grounds to start a play.
+        // If Archers were already committed at full elixir, cover the visible
+        // approach instead of cancelling or continuing down the wrong lane.
+        let lane = plan.danger
+        if selection.name.lowercased() == "archers", amount == 10, plan.solo,
+           lane == 1 || lane == 2, plan.types[lane-1] == 0,
+           plan.badgeCounts[lane-1] == 1, plan.close == 0,
+           plan.covered[lane-1] <= time {
+            return ArenaCue(slot:slot+1,name:selection.name,x:(lane == 1 ? 261.0 : 448.0)/709,
+                            y:1052.0/1536,location:lane == 1 ? "Left ranged defense" : "Right ranged defense")
+        }
+        return live
+    }
+
+    mutating func start(slot:Int, card:PracticeCard, amount:Int, at time:Date, cue:ArenaCue = .waiting) {
         self = PlayTracker()
         self.slot = slot
+        selection = cue.name == card.name ? cue : .waiting
         cardID = card.id
         cost = card.cost
         before = amount
@@ -117,12 +145,15 @@ struct PlayTracker {
             if let raised, raised != slot { return .reassess }
             guard raised == slot, current == id else { selected = 0; return .wait }
             selected += 1
-            if released || placements > 0 {
+            // A cancel tap can itself toggle the card back on. Never send a
+            // second cancellation while waiting for the hand to settle.
+            if released { return .wait }
+            if placements > 0 {
                 // Let the game acknowledge the tap. Do not repeat while
                 // elixir has dropped or a placement animation is running.
                 guard elapsed >= 0.8, selected >= 2, amount > before-cost else { return .wait }
             }
-            if !stillWanted || amount < cost || placements >= 2 || released {
+            if !stillWanted || amount < cost || placements >= 2 {
                 guard selected >= 2, elapsed >= 0.28 else { return .wait }
                 sent = time
                 selected = 0
