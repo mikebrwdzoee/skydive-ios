@@ -43,11 +43,18 @@ struct PracticeDeck: Codable, Equatable, Sendable {
         // Supply newly bundled dimmed portraits without replacing user samples.
         let defaults = Self.preset().cards
         var merged = deck
-        for (i,card) in deck.cards.enumerated() {
-            if card.name.lowercased() == "dragon rider",
-               defaults.contains(where: { $0.name == "Spirit Empress" && ($0.id == card.id || $0.feature == card.feature) }) {
-                merged.cards[i].name = "Spirit Empress"
+        // Only upgrade the original bundled lineup. Leave custom decks intact.
+        let replacements = ["4692d5ee-6d21-5bba-b743-c38205b32e5d":"Monk",
+                            "1998e4d4-2655-4d9d-b04b-652038af1c68":"Rocket"]
+        let oldIDs = Set(deck.cards.map { $0.id.uuidString.lowercased() })
+        let shared = Set(defaults.filter { !replacements.values.contains($0.name) }.map { $0.id.uuidString.lowercased() })
+        if shared.count == 6 && oldIDs == shared.union(replacements.keys) {
+            merged.cards = deck.cards.map { card in
+                guard let name = replacements[card.id.uuidString.lowercased()] else { return card }
+                return defaults.first { $0.name == name } ?? card
             }
+        }
+        for (i,card) in merged.cards.enumerated() {
             if let sample = defaults.first(where: { $0.name.lowercased() == merged.cards[i].name.lowercased() }) {
                 if card.alternate == nil { merged.cards[i].alternate = sample.alternate }
                 if card.dimmed == nil { merged.cards[i].dimmed = sample.dimmed }

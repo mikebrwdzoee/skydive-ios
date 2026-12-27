@@ -9,6 +9,19 @@ struct TowerState {
     private var down = [Bool](repeating:false,count:4)
     private var last = Date.distantPast
     private var duo = false
+    private var kings = [-1,-1]
+    private var lastKings = [-1,-1]
+    private(set) var kingActive = false
+    var kingAtRisk:Bool { kings[0] >= 0 && kings[0] <= 30 }
+    var rocketFinish:Int {
+        guard !duo else { return 0 }
+        if kings[1] > 0 && kings[1] <= 3 { return 3 }
+        for i in [2,3] where !down[i] && hits[i] >= 3 && (1...5).contains(hp[i]) { return i-1 }
+        return 0
+    }
+    func visibleEnemy(_ lane:Int) -> Bool {
+        (1...2).contains(lane) && !down[lane+1] && hits[lane+1] >= 2
+    }
     mutating func update(_ screen:PreparedScreen, code:Int32, time:Date) {
         guard (0..<4).contains(code), time.timeIntervalSince(last) >= 0.14 else { return }
         let p = screen.buffer
@@ -17,6 +30,14 @@ struct TowerState {
         defer { CVPixelBufferUnlockBaseAddress(p,.readOnly) }
         guard let base = CVPixelBufferGetBaseAddress(p)?.assumingMemoryBound(to:UInt8.self) else { return }
         duo = code >= 2
+        for i in 0..<2 {
+            let value = duo ? -1 : Int(royale_king(base,Int32(CVPixelBufferGetWidth(p)),Int32(CVPixelBufferGetHeight(p)),
+                                                    Int32(CVPixelBufferGetBytesPerRow(p)),Int32(i)))
+            kings[i] = value >= 0 && lastKings[i] >= 0 && abs(value-lastKings[i]) <= 5 &&
+                time.timeIntervalSince(last) < 1.5 ? value : -1
+            lastKings[i] = value
+        }
+        if kings[0] >= 0 { kingActive = true }
         let values = (0..<4).map { i in
             Int(royale_health(base,Int32(CVPixelBufferGetWidth(p)),Int32(CVPixelBufferGetHeight(p)),
                               Int32(CVPixelBufferGetBytesPerRow(p)),Int32(i),duo ? 1 : 0))
@@ -76,7 +97,9 @@ struct TowerState {
             if hp[i] < 0 || gaps[i] != nil { return "?" }
             return String(hp[i]) + "%"
         }
-        return "Est. L/R   You " + bar(0) + "/" + bar(1) + "   Enemy " + bar(2) + "/" + bar(3)
+        let ours = kings[0] < 0 ? "?" : String(kings[0]) + "%"
+        let theirs = kings[1] < 0 ? "?" : String(kings[1]) + "%"
+        return "King you/enemy " + ours + "/" + theirs + " · Est. L/R   You " + bar(0) + "/" + bar(1) + "   Enemy " + bar(2) + "/" + bar(3)
     }
     var note:String {
         let lost = (0..<4).compactMap { down[$0] ? ["Our left","Our right","Enemy left","Enemy right"][$0] : nil }

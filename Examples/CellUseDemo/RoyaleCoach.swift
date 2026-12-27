@@ -244,17 +244,31 @@ struct RoyaleCoach {
         }
         visibleLanes = (mask & 3) | ((mask >> 10) & 3)
         var kinds: [Int32] = [0,0]
+        var goblins = [false,false]
+        var hogApproach = 0
+        plan.rocketLane = 0
         for side in 0..<2 {
             plan.badgeCounts[side] = (Int(sides[side]) >> 10) & 63
             let contacts = samples.indices.compactMap { i -> Int32? in
                 guard matches[i] & (1 << side) != 0 else { return nil }
-                return PushPlan.classify(samples[i].name)
+                let kind = PushPlan.classify(samples[i].name)
+                if kind == PushPlan.goblins && matches[i] & (4 << side) != 0 { goblins[side] = true }
+                if kind == 5 && matches[i] & (64 << side) != 0 { hogApproach |= 1 << side }
+                // Require the same valuable target in the narrow tower zone
+                // across frames. A moving troop outside it invalidates the cue.
+                if previous.indices.contains(i) && previous[i] & matches[i] & (16 << side) != 0 &&
+                    ["witch","wizard","musketeer","archer queen","executioner","sparky","elixir collector"].contains(PushPlan.baseName(samples[i].name)) {
+                    plan.rocketLane = side+1
+                }
+                return kind
             }
             kinds[side] = plan.assess(contacts, lane:side)
         }
         plan.solo = layout == 0 || layout == 1
         plan.nextCard = RivalSample.preview(screen,deck:deck,hand:reading.hand)
-        if plan.solo && reading.hand.contains(where: { $0?.name.lowercased() == "barbarian barrel" }) {
+        // Track the flight even while Barrel is out of hand or temporarily unreadable.
+        // The cue still requires the actual card and enough elixir.
+        if plan.solo {
             watchThrow(screen)
         } else {
             motionStamp = .distantPast
@@ -267,17 +281,17 @@ struct RoyaleCoach {
         // Late recovery if the throw was obscured: require actual Goblins
         // at tower depth, never an anonymous cluster of red labels.
         if plan.solo && plan.towerRoll == 0 && lastFrame >= plan.barrelCooldown {
-            for i in 0..<2 where kinds[i] == PushPlan.goblins && plan.badgeCounts[i] >= 2 &&
-                details.count == 4 && (565...665).contains(details[i]) {
+            for i in 0..<2 where goblins[i] && plan.badgeCounts[i] >= 2 {
                 plan.impact = lastFrame
                 plan.landingX = 0
-                plan.landingY = min(144,Int(details[i])*208/1000+4)
+                plan.landingY = 130
                 plan.barrelSide = i+1
                 visibleLanes |= i+1
                 break
             }
         }
         plan.observe(mask,kinds:kinds,at:lastFrame)
+        plan.freshHog &= hogApproach
         let prior = previous
         previous = matches
         var enemy = ""
@@ -295,7 +309,9 @@ struct RoyaleCoach {
         if side > 0 { threat = plan.types[side-1] }
         let target = deck.cue(reading,lanes:lanes,threat:threat,anticipated:(-contact.timeIntervalSinceNow < 12 ? anticipated : 0),plan:plan)
         if layout == 0 || layout == 2 || selectedSlot != nil {
-            if target == previousCue || (plan.towerRoll != 0 && target.name.lowercased() == "barbarian barrel") { cue = target }
+            let intercept = plan.towerRoll != 0 && (target.location == "Goblin Barrel pull" || target.location.hasSuffix("tower roll"))
+            let hogPull = target.name.lowercased() == "tornado" && threat == 5 && plan.freshHog & side != 0
+            if target == previousCue || intercept || hogPull { cue = target }
             previousCue = target
         } else { previousCue = .waiting }
         let defending = lanes != 0
@@ -309,7 +325,8 @@ struct RoyaleCoach {
         if cue.slot > 0, let card = reading.hand[cue.slot-1] {
             after = " · " + String(amount-card.cost) + " left"
         } else { after = "" }
-        summary = "\(amount) elixir. " + tip + after + plan.towers.note
+        let uncertain = (0..<2).contains { plan.badgeCounts[$0] > 0 && kinds[$0] == 0 }
+        summary = "\(amount) elixir. " + tip + after + plan.towers.note + (uncertain ? " · Unknown contact" : "")
         defer { pendingAmount = amount }
         let urgent = defending && lastLane != lanes
         if !defending { lastLane = 0 }

@@ -13,8 +13,28 @@ extension PracticeDeck {
             let (x,y) = plan.rollPosition
             return ArenaCue(slot:slot+1,name:card.name,x:x,y:y,location:roll == 1 ? "Left tower roll" : "Right tower roll")
         }
+        if roll != 0 && plan.solo && plan.centeredThrow && !plan.towers.kingAtRisk,
+           let slot = reading.hand.firstIndex(where:{ $0?.name.lowercased() == "tornado" }),
+           let card = reading.hand[slot] {
+            guard reading.elixir >= card.cost else { return .waiting }
+            let x = roll == 1 ? 299.0 : 410.0
+            let y = plan.towers.kingActive ? 920.0 : 1040.0
+            return ArenaCue(slot:slot+1,name:card.name,x:x/709,y:y/1536,location:"Goblin Barrel pull")
+        }
         let lanes = (lanes & 3) | plan.danger
         let defense = lanes != 0 || plan.lane != 0
+        if plan.solo && !defense && !plan.towers.kingAtRisk,
+           let slot = reading.hand.firstIndex(where:{ $0?.name.lowercased() == "rocket" }),
+           let card = reading.hand[slot], reading.elixir >= card.cost {
+            let finish = plan.towers.rocketFinish
+            let lane = finish == 0 ? plan.rocketLane : finish
+            if finish != 0 || (reading.elixir >= card.cost+3 && plan.towers.visibleEnemy(lane)) {
+                let x = lane == 3 ? 354.0 : (lane == 1 ? 150.0 : 559.0)
+                let y = lane == 3 ? 259.0 : (finish == 0 ? 402.0 : 383.0)
+                return ArenaCue(slot:slot+1,name:card.name,x:x/709,y:y/1536,
+                                location:finish == 0 ? "Rocket tower and support" : "Rocket low tower")
+            }
+        }
         // Reserve elixir while a distant unit is still on the opponent's side.
         let capped = plan.nearCap && reading.elixir >= 9
         if !defense && plan.far != 0 && !capped { return .waiting }
@@ -23,9 +43,9 @@ extension PracticeDeck {
         let follow = !defense && plan.hasFront
         let focus = defense ? 1 : (reading.elixir >= 8 ? 2 : intent)
         let cards = reading.hand
-        let hog = defense && threat == 5 && plan.solo && lanes == side && plan.groups & side == 0
-        let canPull = hog && reading.elixir >= 3 && cards.contains { $0?.name.lowercased() == "tornado" }
-        let approaching = plan.towerApproach & side != 0
+        let hog = defense && threat == 5 && plan.solo && lanes & side != 0
+        let canPull = hog && !plan.towers.kingAtRisk && reading.elixir >= 3 && cards.contains { $0?.name.lowercased() == "tornado" }
+        let approaching = plan.towerApproach & side != 0 && plan.freshHog & side != 0
         if defense && plan.covered[side-1] > Date() && !(canPull && approaching) { return .waiting }
         if canPull && !approaching && plan.deep & side == 0 { return .waiting }
         let behind = plan.hasFront && side == plan.frontLane
@@ -35,6 +55,8 @@ extension PracticeDeck {
         let summoner = defense && threat == PushPlan.witch
         if defense && (threat == PushPlan.skeletons || threat == PushPlan.tesla ||
             (plan.lane == 0 && threat == 0 && plan.ignoreContact(side-1))) { return .waiting }
+        if defense && [PushPlan.spell,PushPlan.building,PushPlan.collector].contains(threat) { return .waiting }
+        if defense && threat == PushPlan.spirit && plan.badgeCounts[side-1] <= 1 { return .waiting }
         let siege = defense && threat == PushPlan.xbow
         let evolvedBones = defense && threat == PushPlan.evoSkeletons
         let weak = defense && side > 0 && !crowd && (1...24).contains(plan.health[side-1])
@@ -64,6 +86,7 @@ extension PracticeDeck {
                 // attacker with a Tesla in front, then ground Empress or tank.
                 let score:Int32
                 switch n {
+                case "monk": score = reading.elixir >= 6 ? 115 : 101
                 case "lumberjack": score = 110
                 case "spirit empress" where candidate.cost == 3: score = 105
                 case "knight", "mini p.e.k.k.a", "valkyrie": score = 100
@@ -78,7 +101,11 @@ extension PracticeDeck {
             if defense && threat == PushPlan.ranged && (n == "barbarian barrel" || n == "tornado") { continue }
             if n == "tornado" || n == "barbarian barrel" {
                 guard defense && nearby else { continue }
-                if canPull && approaching && n == "tornado" { index = i; break }
+                if n == "tornado" && threat == 5 {
+                    guard canPull && approaching else { continue }
+                    index = i
+                    break
+                }
                 if n == "barbarian barrel" {
                     guard plan.barrelCooldown <= Date(), evolvedBones ||
                         ((threat == 3 || threat == PushPlan.goblins) && crowd && !plan.expectBait) else { continue }
@@ -98,7 +125,7 @@ extension PracticeDeck {
             else if n.contains("electro") { kind = 3 }
             else if n.contains("archer") || n.contains("dragon") || n.contains("musketeer") || (n == "spirit empress" && candidate.cost >= 6) { kind = 2 }
             else if n == "spirit empress" { kind = 1 }
-            else if n.contains("lumber") || n.contains("knight") { kind = 1 }
+            else if n == "monk" || n.contains("lumber") || n.contains("knight") { kind = 1 }
             else { kind = 0 }
             if defense {
                 // Unidentified attacks get a unit capable of targeting air as well as ground.
@@ -110,6 +137,7 @@ extension PracticeDeck {
                 else if n.contains("archer") { value = 95 }
                 else { value = 78 }
                 var tactical = value
+                if n == "monk" && reading.elixir >= 6 && (threat == PushPlan.ranged || summoner) { tactical = 155 }
                 if threat == PushPlan.ranged && nearby && n == "lumberjack" { tactical = 150 }
                 if plan.evolved & (1 << i) != 0 && (kind == 2 || kind == 3) && !weak { tactical += 12 }
                 if weak && n.contains("archer") { tactical = 129 }
@@ -131,10 +159,22 @@ extension PracticeDeck {
             // Spend on rear support while distant badges persist. A tank
             // still needs a clear lane and no immediate defensive duty.
             if plan.far != 0 && (kind >= 4 || candidate.cost > 5) { continue }
+            if kind >= 4 && plan.towers.kingAtRisk { continue }
             if kind == 5 && plan.punishPump { continue }
             // Keep an affordable answer for a repeat threat on the other side.
             // A delayed Golem is still viable after the enemy commits.
-            if plan.expectBait && reading.elixir - candidate.cost < 2 { continue }
+            // Do not spend the last affordable ground response on a rear tank
+            // or a pump against a known siege deck.
+            if plan.expectSiege && kind >= 4 {
+                let remaining = reading.elixir - candidate.cost
+                guard cards.contains(where: { other in
+                    guard let other, other.id != candidate.id, other.cost <= remaining else { return false }
+                    let name = other.name.lowercased()
+                    return ["monk","lumberjack","archers","knight","valkyrie","mini p.e.k.k.a"].contains(name) ||
+                        (name == "spirit empress" && other.cost == 3)
+                }) else { continue }
+            }
+            if plan.expectBait && reading.elixir - candidate.cost < (cards.contains { $0?.name.lowercased() == "barbarian barrel" } ? 2 : 3) { continue }
             if plan.expectAir && !plan.late && !plan.counter {
                 if kind >= 4 && reading.elixir - candidate.cost < 3 { continue }
                 if kind == 2 || kind == 3 {
@@ -215,8 +255,12 @@ extension PracticeDeck {
             // RoyaleAPI's 18-column grid, calibrated to the solo arena.
             // I22 / J22 on the normal path, H25 / K25 on the outside.
             let wide = plan.outside & side != 0
-            point = wide ? (right ? 410 : 299,1010,lane + " outside King pull") :
+            if plan.towers.kingActive {
+                point = (right ? 373 : 336,860,lane + " pull to active King")
+            } else {
+                point = wide ? (right ? 410 : 299,1010,lane + " outside King pull") :
                            (right ? 373 : 336,920,lane + " King pull")
+            }
         } else if name == "tornado" && chain {
             point = (right ? 453 : 256,urgent ? 846 : 754,lane + " group for Electro Dragon")
         } else if name == "tornado" {
@@ -240,11 +284,12 @@ extension PracticeDeck {
                 else { y = plan.frontAge < 4 ? 1060 : 939 }
                 point = (supportX,y,lane + " rear cover")
             } else if defense {
-                point = (right ? 448 : 261,urgent ? 968 : (nearby ? 918 : 1052),lane + " ranged defense")
+                let powerShot = name == "archers" && reading.evolved & (1 << index) != 0
+                point = (right ? 448 : 261,urgent ? (powerShot ? 1032 : 968) : (nearby ? (powerShot ? 966 : 918) : 1052),lane + " ranged defense")
             } else {
                 point = (rearX,1100,lane + " rear support")
             }
-        } else if follow && plan.supporting && (name.contains("lumber") || name.contains("knight")) {
+        } else if follow && plan.supporting && (name == "monk" || name.contains("lumber") || name.contains("knight")) {
             point = (right ? 535 : 174,plan.frontAge < 9 ? 1118 : (plan.frontAge < 14 ? 989 : 835),lane + " follow tank")
         } else if defense {
             point = (right ? 521 : 188,839,lane + " intercept near bridge")

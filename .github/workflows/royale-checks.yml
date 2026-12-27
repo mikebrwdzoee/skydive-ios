@@ -1,0 +1,19 @@
+name: Crown Line decisions
+on:
+  push:
+    branches: [codex/royale-defense]
+permissions:
+  contents: read
+jobs:
+  replay-checks:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check Swift syntax and practice decisions without packaging
+        run: |
+          xcrun swiftc -frontend -parse Examples/CellUseDemo/RoyaleCoach.swift Examples/CellUseDemo/PracticeTaps.swift
+          bash Scripts/test-royale.sh
+          src=Examples/CellUseDemo
+          cc -std=c11 -Wall -Wextra -Werror -I"$src" Tests/RoyaleArena.c "$src/RoyaleVision.c" -lm -o "$RUNNER_TEMP/arena"
+          "$RUNNER_TEMP/arena"

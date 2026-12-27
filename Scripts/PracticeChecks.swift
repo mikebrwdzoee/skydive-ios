@@ -132,8 +132,21 @@ import CoreVideo
             precondition(pull.slot == 2 && (pull.x < 0.5) == (side == 1))
             plan.outside = side
             precondition(choice([bow,spell],5).y > pull.y)
+            plan.observe(side | (side << 12),kinds:[5,5],at:now)
+            precondition(choice([bow,spell],5).slot == 1)
+            plan.observe(side | (side << 18) | (side << 16),kinds:[5,5],at:now)
+            precondition(choice([bow,spell],5).slot == 2)
             plan.solo = false
             precondition(choice([bow,spell],5).slot == 1)
+            plan = PushPlan()
+            plan.solo = true
+            plan.barrelSide = side
+            plan.landingX = side == 1 ? 20 : 76
+            plan.impact = Date().addingTimeInterval(0.25)
+            let catchBarrel = choice([spell,melee])
+            precondition(catchBarrel.slot == 1 && catchBarrel.y > 0.66 && (catchBarrel.x < 0.5) == (side == 1))
+            plan.landingX += 9
+            precondition(choice([spell]).slot == 0)
         }
         let electro = PracticeCard(name:"Electro Dragon",cost:5,role:0,feature:[])
         let pump = PracticeCard(name:"Elixir Collector",cost:6,role:2,feature:[])
@@ -211,6 +224,21 @@ import CoreVideo
         plan.track([320,0,18,-1],at:now.addingTimeInterval(1.2))
         precondition(choice([bow,electro,melee,pump]).slot == 1)
         print("PASS: pump, weak tower targeting, late escort and health-aware early interception")
+        let monk = PracticeCard(name:"Monk",cost:5,role:1,feature:[])
+        let rocket = PracticeCard(name:"Rocket",cost:6,role:1,feature:[])
+        plan = PushPlan()
+        plan.solo = true
+        plan.observe(2,kinds:[0,8],at:now)
+        precondition(choice([monk,melee,rocket,spell],8).slot == 1)
+        plan = PushPlan()
+        plan.solo = true
+        plan.towers.update(field,code:0,time:now.addingTimeInterval(-0.3))
+        plan.towers.update(field,code:0,time:now)
+        plan.rocketLane = 2
+        let splash = choice([rocket,spell])
+        precondition(splash.slot == 1 && splash.y < 0.28 && splash.x > 0.5)
+        plan.observe(1,kinds:[5,0],at:now)
+        precondition(choice([rocket,spell],5).slot != 1)
         let eight = [tank,rider,bow,melee,pump,barrel,spell,electro]
         // Battle log fixtures describe risk, not the enemy's play order.
         let opponents = [
@@ -226,6 +254,7 @@ import CoreVideo
         for (i,lineup) in opponents.enumerated() {
             plan = PushPlan()
             for card in lineup.components(separatedBy:"|") { plan.remember(card) }
+            precondition(plan.expectSiege == (i == 0))
             precondition(plan.expectBait == [1,6].contains(i))
             precondition(plan.expectAir == [4,6].contains(i))
             precondition(plan.punishPump == [5,6].contains(i))
@@ -239,7 +268,7 @@ import CoreVideo
                 precondition(choice([barrel,bow],3).slot != 1)
             }
         }
-        precondition(PushPlan.classify("Hero Barbarian Barrel") == 0)
+        precondition(PushPlan.classify("Hero Barbarian Barrel") == PushPlan.spell)
         precondition(PushPlan.classify("Evo Witch") == PushPlan.witch)
         precondition(PushPlan.classify("Evo Skeletons") == PushPlan.evoSkeletons)
         precondition(PushPlan.classify("Evo Skeleton Army") == 3)
@@ -318,6 +347,26 @@ import CoreVideo
             precondition(choice([electro,tank,barrel,spell],8).slot == 2)
             plan.observe(opposite,kinds:[10,10],at:now.addingTimeInterval(0.3))
             precondition(plan.types[opposite-1] == PushPlan.xbow)
+            // A skipped frame at low capture rates must not reopen the lane for a pump.
+            plan.observe(0,kinds:[0,0],at:now.addingTimeInterval(1.3))
+            precondition(plan.danger == opposite && choice(siegeHand,PushPlan.xbow).slot == 2)
+            plan.observe(0,kinds:[0,0],at:now.addingTimeInterval(1.7))
+            precondition(plan.danger == 0 && plan.types[opposite-1] == 0)
+            plan = PushPlan()
+            plan.played("Archers",lane:opposite,context:"defense-4")
+            plan.observe(opposite,kinds:[8,8],at:now)
+            precondition(choice(siegeHand,PushPlan.xbow).slot == 2)
+            plan.played("Lumberjack",lane:opposite,context:"defense-8")
+            plan.observe(opposite,kinds:[8,8],at:now.addingTimeInterval(1.9))
+            precondition(choice(siegeHand,PushPlan.xbow) == .waiting)
+            for name in ["Ice Spirit","Electro Spirit","Fire Spirit","Heal Spirit"] {
+                plan = PushPlan()
+                let spirit = PushPlan.classify(name)
+                plan.badgeCounts = [1,1]
+                plan.observe(opposite,kinds:[spirit,spirit],at:now)
+                precondition(choice([barrel,electro,spell,melee],spirit) == .waiting)
+                precondition(plan.assess([spirit,PushPlan.xbow],lane:opposite-1) == PushPlan.xbow)
+            }
             plan = PushPlan()
             plan.barrelSide = opposite
             plan.impact = Date().addingTimeInterval(0.25)

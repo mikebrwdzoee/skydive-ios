@@ -156,11 +156,18 @@ import DeviceHubMedia
         let lane = target.x < 0.5 ? 1 : 2
         let name = current?.name.lowercased() ?? ""
         let spell = name == "barbarian barrel" || name == "tornado"
+        // Only a fresh Rocket cue can point into the enemy half.
+        let rocket = name == "rocket" && coach.plan.solo && target.location.hasPrefix("Rocket ") &&
+            (0.15...0.28).contains(target.y) && coach.plan.danger == 0 &&
+            (coach.plan.towers.rocketFinish != 0 || coach.plan.rocketLane == lane)
         let wanted = target.slot == slot+1 && current?.name == target.name &&
-            (0.48...0.74).contains(target.y) && (0.1...0.9).contains(target.x) &&
-            (spell ? coach.visibleLanes & lane != 0 : boundary)
-        let towerRoll = name == "barbarian barrel" && coach.plan.towerRoll == lane && target.location.hasSuffix("tower roll")
-        if wanted && towerRoll && coach.plan.impact.timeIntervalSinceNow > 0.38 {
+            (0.1...0.9).contains(target.x) &&
+            (rocket || (name != "rocket" && (0.48...0.74).contains(target.y) &&
+                        (spell ? coach.visibleLanes & lane != 0 : boundary)))
+        let towerRoll = coach.plan.towerRoll == lane &&
+            ((name == "barbarian barrel" && target.location.hasSuffix("tower roll")) ||
+             (name == "tornado" && target.location == "Goblin Barrel pull"))
+        if wanted && towerRoll && coach.plan.impact.timeIntervalSinceNow > (name == "tornado" ? 0.10 : 0.38) {
             diagnostic = "Barrel ready · waiting for landing"
             return nil
         }

@@ -208,7 +208,18 @@ static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t
     }
     int best=winner(scores,count);
     if(best<0 || scores[best]>=19*ROYALE_FEATURE_COUNT) return 0;
-    if(matches) matches[best]|=x<w/2 ? 1 : 2;
+    if(matches) {
+        int lane=x<w/2 ? 1 : 2;
+        matches[best]|=lane;
+        // Associate tower proximity with this match, never another troop in the lane.
+        int edge=x<w/2 ? x : w-x;
+        if(edge>=w*10/100 && edge<=w*34/100 && y*1000/h>=565 && y*1000/h<=665)
+            matches[best]|=lane<<2;
+        if(abs(edge*709/w-151)<=32 && abs(y*1536/h-377)<=23)
+            matches[best]|=lane<<4;
+        if(edge>=w*12/100 && edge<=w*32/100 && y>=h*48/100 && y<=h*565/1000)
+            matches[best]|=lane<<6;
+    }
     return best<16 ? 4<<(best<8 ? best : best+12) : 0;
 }
 
@@ -422,6 +433,35 @@ int royale_priority(int cost,int role,int kind,int e,int reserve,int focus,int d
     return value;
 }
 
+// Solo only. Scan a narrow band for the level emblem and the colored
+// health bar. Never infer a full King from an absent bar.
+int royale_king(const uint8_t *p,int w,int h,int s,int enemy) {
+    if(!valid(p,w,h,s) || (enemy!=0 && enemy!=1)) return -1;
+    int first=enemy?164:1138,last=enemy?225:1188;
+    int rows=0,sum=0;
+    for(int y=first;y<=last;y++) {
+        const uint8_t *row=p+(y*h/1536)*s;
+        int gold=0,fill=0,empty=0;
+        for(int x=274;x<419;x++) {
+            const uint8_t *q=row+4*(x*w/709);
+            int b=q[0],g=q[1],r=q[2];
+            if(x<301) {gold+=r>180 && g>125 && b<120; continue;}
+            if(enemy) {
+                fill+=r>175 && r>g+85 && b>g+17;
+                empty+=r>50 && r<146 && r>g+22 && g<81 && b<116;
+            } else {
+                fill+=b>170 && b>r+57 && g>r+39;
+                empty+=b>70 && b<150 && g<110 && b>r+22;
+            }
+        }
+        if(gold>=6 && fill>=3 && fill+empty>=103) {
+            rows++;
+            sum+=100*fill/(fill+empty);
+        }
+    }
+    return rows>=4 ? sum/rows : -1;
+}
+
 int royale_health(const uint8_t *p,int w,int h,int s,int index,int duo) {
     if (!valid(p,w,h,s) || index<0 || index>3) return -1;
     int blue=index<2, right=index%2;
@@ -441,7 +481,7 @@ int royale_health(const uint8_t *p,int w,int h,int s,int index,int duo) {
             if(fill)level++;
         }
         if(gold>=5 && visible>=length*7/10 && visible+level>best) {
-            amount=100*level/length;
+            amount=100*level/visible;
             best=visible+level;
         }
     }
@@ -472,7 +512,14 @@ int royale_menu(const uint8_t *p,int w,int h,int stride) {
         if(q[2]>170 && q[1]>75 && q[1]<230 && q[0]<125 && q[2]>q[1]+18) mask|=1<<i;
     }
     if ((mask&0xcf)==15) return 1;
-    return mask==0xf0 ? 2 : 0;
+    if(mask==0xf0) return 2;
+    // Deck tabs can change color. Verify the two rows of elixir badges.
+    int badges=0;
+    for(int i=0;i<8;i++) {
+        const uint8_t *q=p+((442+276*(i/4))*h/1536)*stride+4*((26+171*(i%4))*w/709);
+        badges+=q[0]>110 && q[2]>110 && q[1]<60 && abs(q[0]-q[2])<45;
+    }
+    return badges>=7 ? 2 : 0;
 }
 
 // Each reference has a regular and alternate portrait. Compare both
@@ -546,6 +593,8 @@ int royale_flight(const uint8_t *p,int w,int h,int stride,int32_t *state,int ms)
     int aligned=track[2] && (bx<48)==(track[0]<48) && ms<=420 &&
         dx>=-1 && dx*1000<=ms*46+1800 && dy>=0 &&
         dy*1000<=ms*180+2500;
+    // A stationary patch picked up after impact must not extend the old flight.
+    if(track[2]>=3 && track[1]>=58 && dy*1000+2000<ms*32) aligned=0;
     if(!aligned) {
         track[2]=1;track[3]=by;track[6]=lateral;track[7]=0;
         for(int j=10;j<=14;j++) track[j]=0;
@@ -559,7 +608,7 @@ int royale_flight(const uint8_t *p,int w,int h,int stride,int32_t *state,int ms)
     track[10]+=d;track[11]+=d*lateral;track[12]+=d*d;
     track[13]+=(by-34)*lateral;track[14]+=(by-34)*d;
     int elapsed=track[7],fall=by-track[3];
-    if(track[2]<3 || fall<14 || track[3]>92 || by<62 || by>134 ||
+    if(track[2]<3 || fall<14 || track[3]>92 || by<58 || by>134 ||
        lateral<12 || lateral>39 || lateral-track[6]<3 ||
        fall*1000<elapsed*32 || elapsed>1800) return 0;
     // In 96 x 208 coordinates, horizontal progress is nearly linear;
@@ -582,5 +631,5 @@ int royale_flight(const uint8_t *p,int w,int h,int stride,int32_t *state,int ms)
     track[5]=eta;
     track[8]=48+(bx<48?-across:across);
     track[9]=depth;
-    return eta>=70 && eta<=780 ? (bx<48 ? 1 : 2) : 0;
+    return eta>=70 && eta<=800 ? (bx<48 ? 1 : 2) : 0;
 }

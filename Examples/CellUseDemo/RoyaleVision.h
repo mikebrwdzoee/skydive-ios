@@ -25,6 +25,8 @@ int royale_solo_hud(const uint8_t *p,int w,int h,int s,const uint8_t *anchors,in
 // threat: unknown, air, heavy, swarm, single target.
 int royale_priority(int cost,int role,int kind,int elixir,int reserve,int focus,int defending,int threat,int anticipated);
 // 0...100 estimated remaining bar, -1 when the tower HUD is missing.
+// Visible King bar percentage or -1 when hidden, inactive or ambiguous.
+int royale_king(const uint8_t *p,int w,int h,int stride,int enemy);
 int royale_health(const uint8_t *p,int w,int h,int s,int index,int duo);
 
 // With details, perLane bits 10...15 count nearby badges in that lane.
@@ -43,7 +45,9 @@ int royale_deck(const uint8_t *p,int w,int h,int stride,const uint8_t *bank,int 
 #define ROYALE_FLIGHT_WORDS 13839
 int royale_flight(const uint8_t *p,int w,int h,int stride,int32_t *state,int ms);
 
-// One byte per reference. Bit 0 is left, bit 1 is right. The compatibility
+// One byte per reference. Bits 0/1 are left/right. Bits 2/3 indicate a match
+// near the corresponding friendly Princess Tower. Bits 4/5 mark the opponent tower area,
+// bits 6/7 the friendly approach corridor. The compatibility
 // mask still carries the first sixteen references for older readers.
 #define ROYALE_MAX_RIVALS 256
 int royale_scan(const uint8_t *p,int w,int h,int stride,const uint8_t *bank,int count,

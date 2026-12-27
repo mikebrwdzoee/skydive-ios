@@ -46,6 +46,8 @@ struct PushPlan {
         }
         observation = time
     }
+    var freshHog = 0
+    var rocketLane = 0
     var close = 0
     var deep = 0
     var groups = 0
@@ -57,6 +59,10 @@ struct PushPlan {
     static let tesla:Int32 = 10
     static let ranged:Int32 = 11
     static let goblins:Int32 = 13
+    static let spirit:Int32 = 14
+    static let spell:Int32 = 15
+    static let building:Int32 = 16
+    static let collector:Int32 = 17
     static func baseName(_ name:String) -> String {
         let form = ["evo","evolved","evolution","hero","gold","golden-form"]
         return name.lowercased().split(separator:" ").filter { !form.contains(String($0)) }.joined(separator:" ")
@@ -64,10 +70,24 @@ struct PushPlan {
     static func classify(_ name:String) -> Int32 {
         let n = baseName(name)
         if ["skeletons","skeleton"].contains(n) && name.lowercased().contains("evo") { return evoSkeletons }
+        switch n {
+        case "rocket","fireball","lightning","poison","earthquake","the log","log","arrows","zap",
+             "freeze","giant snowball","tornado","mirror","clone","vines","rage","void",
+             "goblin curse","barbarian barrel","royal delivery": return spell
+        case "cannon","inferno tower","bomb tower","goblin hut","tombstone","barbarian hut","goblin cage": return building
+        case "elixir collector","pump": return collector
+        case "graveyard","suspicious bush": return 3
+        case "mortar": return xbow
+        case "royal ghost","battle healer","ronin","barbarian king","goblin machine","boss bandit","night witch": return 4
+        case "zappies","goblin demolisher","mother witch","furnace","magic archer","three musketeers": return ranged
+        case "hero mega minion","mega minion","minion horde","minions","lava pups","skeleton dragons pair": return 1
+        case "goblin giant","ram rider","rune giant","battle ram","giant skeleton","skeleton king": return 2
+        default: break
+        }
         if n == "goblin drill" || n == "miner" || n == "mighty miner" { return 4 }
-        if ["giant skeleton","skeleton king","mortar"].contains(n) { return 2 }
         if n == "wall breakers" || n == "wall breaker" { return 4 }
         if ["skeleton army","guards"].contains(n) { return 3 }
+        if ["ice spirit","fire spirit","electro spirit","heal spirit"].contains(n) { return spirit }
         if n == "bat" { return 1 }
         if n == "witch" { return PushPlan.witch }
         let key = n.filter { $0.isLetter }
@@ -98,24 +118,28 @@ struct PushPlan {
         if name.lowercased() != base { variants.insert(name.lowercased()) }
     }
     var expectAir:Bool { !observed.isDisjoint(with:["balloon","skeleton barrel","lava hound","minion horde"]) }
+    var expectSiege:Bool { observed.contains { Self.classify($0) == Self.xbow } }
     var expectBait:Bool { observed.contains("goblin barrel") || impact != .distantPast }
     var punishPump:Bool { !observed.isDisjoint(with:["rocket","poison","earthquake","lightning"]) }
     var mixed = [false,false]
     mutating func assess(_ contacts:[Int32],lane:Int) -> Int32 {
-        let live = Set(contacts).subtracting([0,Self.skeletons,Self.tesla])
+        let live = Set(contacts).subtracting([0,Self.skeletons,Self.tesla,Self.spell,Self.building,Self.collector])
         mixed[lane] = live.count > 1
         // Independent of the order in which templates were stored.
-        let priority:[Int32] = [Self.xbow,1,5,Self.witch,Self.evoSkeletons,2,Self.ranged,4,Self.goblins,3,Self.skeletons,Self.tesla]
+        let priority:[Int32] = [Self.xbow,1,5,Self.witch,Self.evoSkeletons,2,Self.ranged,4,Self.goblins,3,Self.spirit,Self.skeletons,Self.tesla,Self.building,Self.collector,Self.spell]
         return priority.first(where: { contacts.contains($0) }) ?? 0
     }
 
     var calledKind:Int32 = 5
+    private var siegeCovered = [false,false]
     private var siegeUntil = [Date.distantPast,Date.distantPast]
     private var hasTracking = false
 
     // Keep unknown small contacts out of the spending queue. A badge count
     // alone is not evidence of an Evolution, even beside a tower.
     func ignoreContact(_ i:Int) -> Bool {
+        if [Self.spell,Self.building,Self.collector].contains(types[i]) { return true }
+        if types[i] == Self.spirit && badgeCounts[i] <= 1 { return true }
         if types[i] == Self.skeletons || types[i] == Self.tesla { return true }
         return hasTracking && types[i] == 0 && badgeCounts[i] <= 3 &&
             health[i] < 0 && rushing & (1 << i) == 0
@@ -143,6 +167,10 @@ struct PushPlan {
     }
     var impact = Date.distantPast
     var barrelCooldown = Date.distantPast
+    var centeredThrow:Bool {
+        let center = barrelSide == 1 ? 20 : 76
+        return landingX != 0 && abs(landingX-center) <= 4 && abs(landingY-130) <= 8
+    }
     var towerRoll:Int {
         guard barrelCooldown <= Date(), (-0.45...0.8).contains(impact.timeIntervalSinceNow) else { return 0 }
         return barrelSide
@@ -164,6 +192,7 @@ struct PushPlan {
         if startTime == nil { startTime = time }
         let near = raw & 3
         let incoming = near | ((raw >> 10) & 3) | (rushing & (raw >> 14))
+        freshHog = (kinds[0] == 5 ? 1 : 0) | (kinds[1] == 5 ? 2 : 0)
         close = near
         deep = (raw >> 12) & 3
         groups = (raw >> 16) & 3
@@ -191,9 +220,13 @@ struct PushPlan {
                 knownUntil[i] = time.addingTimeInterval(swarm ? 0.35 : (kinds[i] == Self.witch ? 1.6 : 3))
             } else if time >= knownUntil[i] { types[i] = 0 }
             if kinds[i] == Self.xbow && incoming & bit != 0 {
+                // A previous answer to another threat does not cover a new X-Bow.
+                if time >= siegeUntil[i] && !siegeCovered[i] { covered[i] = .distantPast }
                 siegeUntil[i] = time.addingTimeInterval(1.6)
+                knownUntil[i] = siegeUntil[i]
             }
             if time < siegeUntil[i] && (kinds[i] == 0 || kinds[i] == Self.tesla || kinds[i] == Self.skeletons) {
+                danger |= bit
                 types[i] = Self.xbow
                 knownUntil[i] = siegeUntil[i]
             }
@@ -258,7 +291,7 @@ struct PushPlan {
             pumpUntil = now.addingTimeInterval(60)
         }
         if card.contains("golem") || card.contains("giant") ||
-            (!supporting && (card.contains("lumber") || card.contains("knight") || card.contains("barbarian barrel"))) {
+            (!supporting && (card == "monk" || card.contains("lumber") || card.contains("knight") || card.contains("barbarian barrel"))) {
             frontSince = now
             frontLane = lane
         }
@@ -269,13 +302,14 @@ struct PushPlan {
         } else if context.hasPrefix("support-") {
             supportCount += 1
         }
-        if card == "barbarian barrel" {
+        if card == "barbarian barrel" || (card == "tornado" && context == "defense-12") {
             barrelCooldown = now.addingTimeInterval(3)
             barrelSide = 0
         }
         if context.hasPrefix("defense-") {
             if card == "archers" && danger == 3 && close == 0 && solo && !hasFront { covered[2-lane] = now.addingTimeInterval(2.4) }
             let delay = context == "defense-8" ? 5.0 : (deep & lane != 0 ? 1.25 : 2.4)
+            siegeCovered[lane-1] = context == "defense-8"
             covered[lane-1] = now.addingTimeInterval(delay)
             defenseUntil = now.addingTimeInterval(8)
             if !supporting { lastLane = lane }

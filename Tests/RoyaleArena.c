@@ -34,7 +34,22 @@ static void check_health(void){
   }
  }
  memset(img,0,sizeof img);
- puts("PASS: 48 tower readings, missing badges and invalid inputs");
+ for(int enemy=0;enemy<=1;enemy++){
+  int y0=enemy?190:1155;
+  for(int hp=10;hp<=100;hp+=10){
+   memset(img,0,sizeof img);
+   for(int y=y0;y<y0+6;y++)for(int x=301;x<419;x++){
+    const uint8_t *color=x-301<hp*118/100?(enemy?red:blue):(enemy?red_empty:blue_empty);
+    memcpy(img[y*H/1536][x*W/709],color,3);
+   }
+   assert(royale_king(p,W,H,W*4,enemy)==-1);
+   for(int y=y0;y<y0+6;y++)for(int x=280;x<298;x++)
+    memcpy(img[y*H/1536][x*W/709],gold,3);
+   assert(abs(royale_king(p,W,H,W*4,enemy)-hp)<=1);
+  }
+ }
+ memset(img,0,sizeof img);
+ puts("PASS: 48 Princess and 20 King readings, missing badges and invalid inputs");
 }
 static void level(int x,int y){
  for(int j=-10;j<=10;j++) for(int i=-10;i<=10;i++){
@@ -67,6 +82,14 @@ static void test_deck(void) {
  assert(!royale_deck(&img[0][0][0],W,H,W*4,bank,8,slots));
  puts("PASS: eight deck slots, ambiguous card and blank screen");
 }
+static void projectile(int x,int y) {
+ for(int j=-5;j<=5;j++) for(int i=-5;i<=5;i++){
+  if(i*i+j*j>25) continue;
+  uint8_t *q=img[(y+j)*H/208][(x+i)*W/96];
+  q[0]=55;q[1]=abs(i)==3?65:110;q[2]=abs(i)==3?68:183;
+ }
+}
+
 static void flight(void) {
  static int32_t state[ROYALE_FLIGHT_WORDS];
  const int targets[][2]={{20,130},{76,130},{20,144},{76,116},{13,130},{82,130},{48,130},{20,96}};
@@ -80,11 +103,7 @@ static void flight(void) {
    double fraction=t/12.0;
    int x=(int)(48.5+(endX-48)*fraction);
    int y=(int)(34.5+(endY-128)*fraction+94*fraction*fraction);
-   for(int j=-5;j<=5;j++) for(int i=-5;i<=5;i++){
-    if(i*i+j*j>25) continue;
-    uint8_t *q=img[(y+j)*H/208][(x+i)*W/96];
-    q[0]=55;q[1]=abs(i)==3?65:110;q[2]=abs(i)==3?68:183;
-   }
+   projectile(x,y);
    int side=royale_flight(&img[0][0][0],W,H,W*4,state,120);
    if(caseID>=6 || t<4) assert(side==0);
    if(side){
@@ -100,7 +119,20 @@ static void flight(void) {
   assert(!royale_flight(&img[0][0][0],W,H,W*4,state,500));
  }
  memset(img,0,sizeof img);
- puts("PASS: simulated left/right throws, central miss and stale frames");
+ // Sparse capture: predict by the third position, then reject a stalled
+ // object near the bridge even if it shifts sideways after the landing.
+ const int samples[][2]={{43,32},{37,45},{33,60},{26,86},{23,87}};
+ for(int mirror=0;mirror<2;mirror++){
+  memset(state,0,sizeof state);
+  for(int i=0;i<5;i++){
+   memset(img,0,sizeof img);
+   projectile(mirror?96-samples[i][0]:samples[i][0],samples[i][1]);
+   int side=royale_flight(&img[0][0][0],W,H,W*4,state,350);
+   assert(side==((i==2 || i==3)?mirror+1:0));
+  }
+ }
+ memset(img,0,sizeof img);
+ puts("PASS: both lanes, sparse throws, post-impact stalls, central miss and stale frames");
 }
 int main(){
  flight();
@@ -163,6 +195,14 @@ int main(){
  memcpy(large+255*144,bank+144,144);
  assert(royale_scan(&img[0][0][0],W,H,W*4,large,256,lanes,details,matches)==1024);
  assert(matches[255]==1 && lanes[1]==0);
+ // Same appearance at tower depth on each side. A bridge match alone
+ // must not qualify as a tower hit.
+ for(int y=486;y<585;y++){
+  memcpy(img[y+450],img[y],sizeof img[y]);
+  memcpy(img[y+450]+360,img[y],sizeof img[y]/2);
+ }
+ royale_scan(&img[0][0][0],W,H,W*4,large,256,lanes,details,matches);
+ assert(matches[255]==15);
  memcpy(large,bank+144,144);
  royale_scan(&img[0][0][0],W,H,W*4,large,256,lanes,details,matches);
  assert(!matches[0] && !matches[255]);
