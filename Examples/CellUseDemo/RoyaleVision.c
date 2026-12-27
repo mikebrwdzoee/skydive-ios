@@ -259,7 +259,10 @@ static int region(int x,int y,int w,int h) {
     int edge=x<w/2 ? x : w-x;
     if (edge>=w*12/100 && edge<=w*32/100 && y>=h*48/100 && y<=h*565/1000) {
         mask|=lane<<18;
-        if (edge<w*19/100) mask|=lane<<20;
+        // When the HP bar appears the badge shifts left. A normal
+        // left-lane approach can therefore reach 18% of screen width.
+        int outsidePercent=lane==1 ? 17 : 19;
+        if (edge<w*outsidePercent/100) mask|=lane<<20;
     }
     return mask;
 }

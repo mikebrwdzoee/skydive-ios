@@ -221,7 +221,12 @@ int main(){
  level(610,805);
  assert(((check(NULL,0)>>20)&3)==2);
  memset(img,0,sizeof img);
- puts("PASS: river boundary, badge-backed crossing and right-lane path");
+ level(130,775);bar(160,772,36,7);
+ assert(((check(NULL,0)>>18)&3)==1 && ((check(NULL,0)>>20)&3)==0);
+ level(102,835);
+ assert(((check(NULL,0)>>20)&3)==1);
+ memset(img,0,sizeof img);
+ puts("PASS: river boundary, badge-backed crossing and both lane paths");
  bar(140,780,44,7);assert(check(NULL,0)==(1|(1<<12)|(1<<18)));
  bar(540,890,46,8);assert(check(NULL,0)==(3|(3<<12)|(1<<18)));
  memset(img,0,sizeof img);
