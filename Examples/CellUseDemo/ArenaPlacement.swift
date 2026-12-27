@@ -64,6 +64,29 @@ extension PracticeDeck {
         let approaching = plan.towerApproach & side != 0 && plan.freshHog & side != 0
         if defense && plan.covered[side-1] > Date() && !(canPull && approaching) { return .waiting }
         if canPull && !approaching && plan.deep & side == 0 { return .waiting }
+        // A live crossing overrides a queued rear push even when the hand
+        // changes. Require a substantial contact, never a lone small badge.
+        if defense && plan.solo && reading.elixir == 10 && plan.towerRoll == 0 &&
+            plan.close & side != 0 && !plan.ignoreContact(side-1) &&
+            (plan.deep & side != 0 || plan.groups & side != 0 || plan.advancing & side != 0) &&
+            (plan.health[side-1] > 24 || plan.badgeCounts[side-1] >= 4) &&
+            [0,2,PushPlan.witch,PushPlan.ranged,PushPlan.goblins].contains(threat) {
+            let left = side == 1
+            for name in ["monk","lumberjack","archers","electro dragon"] {
+                guard let i = cards.firstIndex(where: { $0?.name.lowercased() == name }),
+                      let unit = cards[i], unit.cost <= reading.elixir else { continue }
+                let ranged = name == "archers" || name == "electro dragon"
+                let x: Double = left ? (ranged ? 290 : 230) : (ranged ? 419 : 479)
+                return ArenaCue(slot:i+1,name:unit.name,x:x/709,y:(ranged ? 928.0 : 830.0)/1536,
+                                location:left ? "Left interception" : "Right interception")
+            }
+            if plan.stalledAtTen && cards.count == 4 &&
+                cards.allSatisfy({ ["rocket","elixir collector","golem","tornado"].contains($0?.name.lowercased() ?? "") }),
+               let i = cards.firstIndex(where: { $0?.name.lowercased() == "tornado" }), let unit = cards[i] {
+                return ArenaCue(slot:i+1,name:unit.name,x:(left ? 261.0 : 448.0)/709,
+                                y:846.0/1536,location:"Pull pressure inward")
+            }
+        }
         // Both stalled replays showed the same hand. The usual rules can
         // veto the tank, the investment and both spells at the same time.
         if plan.solo && plan.stalledAtTen && reading.elixir == 10 && plan.towerRoll == 0 &&

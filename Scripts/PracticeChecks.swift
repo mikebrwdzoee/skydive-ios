@@ -456,6 +456,25 @@ import CoreVideo
         }
         precondition(deck.cue(slowHand,lanes:1,threat:PushPlan.skeletons,plan:slow) == .waiting)
         print("PASS: slow left approach and isolated Skeleton hold")
+        for side in [1,2] {
+            var pressure = PushPlan()
+            pressure.solo = true
+            for tick in 0...8 {
+                let stamp = now.addingTimeInterval(Double(tick-8)*0.3)
+                pressure.meter(10,at:stamp)
+                pressure.track(side == 1 ? [490,0,60,-1] : [0,490,-1,60],at:stamp)
+                pressure.observe(side | (side << 12),kinds:[0,0],at:stamp)
+            }
+            func rescue(_ hand:[PracticeCard?], _ kind:Int32 = 0) -> ArenaCue {
+                let read = PracticeReading(features:[],hand:hand,elixir:10,tip:nil)
+                return deck.cue(read,lanes:side,threat:kind,plan:pressure)
+            }
+            let block = rescue([spell,tank,rocket,monk])
+            precondition(block.slot == 4 && (block.x < 0.5) == (side == 1))
+            precondition(rescue([rocket,electro,pump,spell]).slot == 2)
+            precondition(rescue([rocket,pump,spell,tank]).slot == 3)
+            precondition(rescue([spell,tank,rocket,monk],PushPlan.skeletons) == .waiting)
+        }
         var staticTesla = PushPlan()
         staticTesla.solo = true
         staticTesla.badgeCounts = [1,0]
