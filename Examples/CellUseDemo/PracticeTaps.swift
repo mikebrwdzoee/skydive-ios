@@ -162,7 +162,7 @@ import DeviceHubMedia
                 return nil
             }
             let point = deck.points[slot]
-            tracker.start(slot:slot,card:card,amount:read.elixir,at:stamp,cue:cue)
+            tracker.start(slot:slot,card:card,amount:read.elixir,at:stamp,cue:cue,danger:coach.plan.danger)
             selectedAt = Date()
             diagnostic = "Selecting " + card.name
             do { try await tap(Double(point.x),Double(point.y)) }
@@ -202,7 +202,10 @@ import DeviceHubMedia
                                      amount:read.elixir,stillWanted:wanted,fresh:valid())
         switch action {
         case .wait:
-            if tracker.released { diagnostic = "Waiting for selection to clear"; return nil }
+            if tracker.released {
+                diagnostic = "Waiting for selection to clear"
+                return nil
+            }
             diagnostic = raised != nil ? "Checking selected card" : "Checking hand change"
         case .confirmed:
             confirmed = attempted

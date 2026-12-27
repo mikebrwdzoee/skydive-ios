@@ -97,6 +97,7 @@ struct PlayTracker {
     private var selected = 0
     private(set) var released = false
     private var selection = ArenaCue.waiting
+    private var defendingLane = 0
 
     // The red placement overlay can hide a health bar for one scan. Keep a
     // confirmed troop choice briefly, but never reuse spell or building aim.
@@ -114,20 +115,21 @@ struct PlayTracker {
         // If Archers were already committed at full elixir, cover the visible
         // approach instead of cancelling or continuing down the wrong lane.
         let lane = plan.danger
-        if selection.name.lowercased() == "archers", amount == 10, plan.solo,
-           lane == 1 || lane == 2, plan.types[lane-1] == 0,
-           plan.badgeCounts[lane-1] == 1, plan.close == 0,
-           plan.covered[lane-1] <= time {
+        guard plan.solo, lane == 1 || lane == 2, plan.types[lane-1] == 0,
+              plan.badgeCounts[lane-1] == 1, plan.covered[lane-1] <= time else { return live }
+        if lane == defendingLane && selection.name.lowercased() != "golem" { return selection }
+        if selection.name.lowercased() == "archers", amount == 10, plan.close == 0 {
             return ArenaCue(slot:slot+1,name:selection.name,x:(lane == 1 ? 261.0 : 448.0)/709,
                             y:1052.0/1536,location:lane == 1 ? "Left ranged defense" : "Right ranged defense")
         }
         return live
     }
 
-    mutating func start(slot:Int, card:PracticeCard, amount:Int, at time:Date, cue:ArenaCue = .waiting) {
+    mutating func start(slot:Int, card:PracticeCard, amount:Int, at time:Date, cue:ArenaCue = .waiting, danger:Int = 0) {
         self = PlayTracker()
         self.slot = slot
         selection = cue.name == card.name ? cue : .waiting
+        defendingLane = danger & (cue.x < 0.5 ? 1 : 2)
         cardID = card.id
         cost = card.cost
         before = amount
@@ -147,7 +149,12 @@ struct PlayTracker {
             selected += 1
             // A cancel tap can itself toggle the card back on. Never send a
             // second cancellation while waiting for the hand to settle.
-            if released { return .wait }
+            if released {
+                // A missed cancellation may leave a card lifted. Resume only
+                // for a fresh matching request, never from the retained aim.
+                guard placements == 0, stillWanted, amount >= cost, elapsed >= 0.8, selected >= 2 else { return .wait }
+                released = false
+            }
             if placements > 0 {
                 // Let the game acknowledge the tap. Do not repeat while
                 // elixir has dropped or a placement animation is running.

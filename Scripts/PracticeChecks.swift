@@ -337,6 +337,15 @@ import CoreVideo
             precondition(pending.placement(.waiting,at:frame,plan:PushPlan(),amount:10) == (troop ? selected : .waiting))
             precondition(pending.placement(.waiting,at:frame,plan:PushPlan(),amount:9) == .waiting)
             precondition(pending.placement(.waiting,at:now.addingTimeInterval(2),plan:PushPlan(),amount:10) == .waiting)
+            var contact = PushPlan()
+            contact.solo = true
+            contact.badgeCounts = [1,0]
+            contact.observe(1,kinds:[0,0],at:frame)
+            pending.start(slot:1,card:unit,amount:10,at:now,cue:selected,danger:1)
+            let keep = [bow,melee,electro,monk].contains(unit)
+            precondition(pending.placement(.waiting,at:frame,plan:contact,amount:10) == (keep ? selected : .waiting))
+            contact.types[0] = PushPlan.skeletons
+            precondition(pending.placement(.waiting,at:frame,plan:contact,amount:10) == .waiting)
             var cancels = 0
             for tick in 1...30 {
                 let action = pending.observe(at:now.addingTimeInterval(Double(tick)*0.2),raised:1,boundary:true,
@@ -344,6 +353,8 @@ import CoreVideo
                 if action == .release { cancels += 1 } else { precondition(action == .wait) }
             }
             precondition(cancels == 1)
+            precondition(pending.observe(at:now.addingTimeInterval(6.1),raised:1,boundary:true,
+                                         current:unit.id,amount:10,stillWanted:true,fresh:true) == .place)
         }
         print("PASS: raised Archers placement on both sides, bounded cancellation across nine cards")
         // The 44 HP loss: a nearby support unit cannot justify a nonlethal
