@@ -220,6 +220,24 @@ import DeviceHubMedia
         case .release:
             cancelledCard = tracker.cardID
             retryAfter = stamp.addingTimeInterval(2)
+            // Switch once instead of trying to deselect an obsolete push.
+            // The new tracker must still verify the lifted card on later frames.
+            let replacement = target.slot - 1
+            if raised == slot, boundary, replacement != slot, calibrated(replacement),
+               read.hand.indices.contains(replacement), let unit = read.hand[replacement],
+               unit.name == target.name, read.elixir == 10, unit.cost <= read.elixir,
+               target.location.hasSuffix(" interception"), coach.plan.close & lane != 0,
+               valid() {
+                let point = deck.points[replacement]
+                attempted = nil
+                tracker.start(slot:replacement,card:unit,amount:read.elixir,at:stamp,
+                              cue:target,danger:coach.plan.danger)
+                selectedAt = Date()
+                diagnostic = "Switching to " + unit.name
+                do { try await tap(Double(point.x),Double(point.y)) }
+                catch { if valid() { diagnostic = "Checking defender selection" } }
+                return nil
+            }
             selectedAt = nil
             let point = deck.points[slot]
             diagnostic = "Target changed · clearing selection"
