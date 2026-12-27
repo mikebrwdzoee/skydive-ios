@@ -686,31 +686,58 @@ int royale_flight(const uint8_t *p,int w,int h,int stride,int32_t *state,int ms)
     track[0]=bx;track[1]=by;
     // Sufficient statistics for a quadratic fit over the entire flight.
     // Centered offsets prevent direction changes from moving the prediction.
-    if(track[2]>48 || track[7]>1800){track[2]=0;return 0;}
+    // A full flight from the King includes a slow rise before the descent.
+    // Keep the shorter timeout for fragments first seen on the board.
+    bool launched=track[3]<=46 && track[6]<=14;
+    if(track[2]>(launched?96:48) || track[7]>(launched?2850:1800)){track[2]=0;return 0;}
     int d=lateral*lateral;
     track[10]+=d;track[11]+=d*lateral;track[12]+=d*d;
     track[13]+=(by-34)*lateral;track[14]+=(by-34)*d;
     int elapsed=track[7],fall=by-track[3];
+    // A short streak at the river can be a Fireball, a friendly Rocket
+    // trail or an impact. Require a longer approach if launch was hidden.
+    if(!launched && (track[2]<5 || elapsed<380 || track[3]>74 || track[6]>19)) return 0;
     if(track[2]<3 || fall<14 || track[3]>92 || by<58 || by>134 ||
        lateral<12 || lateral>39 || lateral-track[6]<3 ||
-       fall*1000<elapsed*32 || elapsed>1800) return 0;
+       fall*1000<elapsed*(launched?21:32)) return 0;
     // In 96 x 208 coordinates, horizontal progress is nearly linear;
     // vertical screen motion includes the projectile arc. Fit both observed
     // endpoints, allowing landings in front, beside or behind the tower.
+    // In full-length recordings the slow launch has more curvature.
+    // Preserve the short arc for fast throws and sparse observations.
+    bool longArc=launched && elapsed>=600 && track[2]>=7 && (lateral-track[6])*1000<=elapsed*16;
+    double bend=longArc?120.0:94.0;
+    // When launch was obscured require the gold highlights on the
+    // moving object itself. A red streak at the bridge is insufficient.
+    if(!launched) {
+        int gold=0;
+        for(int y=by-5;y<by+5;y++) for(int x=bx-5;x<bx+5;x++) {
+            int rgb=state[y*W+x];
+            gold+=(rgb>>16)>=248 && ((rgb>>8)&255)>=150 && (rgb&255)<170;
+        }
+        if(gold<6) return 0;
+    }
+    // Partial arcs cannot constrain both landing coordinates as well.
+    double priorX=!launched?0.80:(track[2]<=3?0.30:0.025);
+    double priorY=!launched?0.30:(track[2]<=3?0.10:0.006);
     double error=1e12;
     int across=0,depth=0;
     for(int x=12;x<=45;x++) for(int y=100;y<=154;y++) {
         double t=(double)lateral/x;
         if(t>1.03) continue;
-        double a=(double)(y-128)/x,b=94.0/(x*x);
+        double a=(y-34-bend)/x,b=bend/(x*x);
         double cost=a*a*track[10]+2*a*b*track[11]+b*b*track[12]
-                    -2*(a*track[13]+b*track[14])+(track[2]<=3?0.30:0.025)*(x-28)*(x-28)+(track[2]<=3?0.10:0.006)*(y-130)*(y-130);
+                    -2*(a*track[13]+b*track[14])+priorX*(x-28)*(x-28)+priorY*(y-130)*(y-130);
         if(cost<error){error=cost;across=x;depth=y;}
     }
     if(across<17 || across>40 || depth<114 || depth>146) return 0;
     int eta=(depth-by)*elapsed/fall;
     // The descending barrel accelerates toward its shadow.
     eta=eta*(by+track[3])/(depth+by);
+    // Horizontal velocity is steadier when we saw the launch. The slow
+    // start otherwise inflates the time remaining just before impact.
+    if(longArc && lateral-track[6]>=12)
+        eta=(across-lateral)*elapsed/(lateral-track[6]);
     track[5]=eta;
     track[8]=48+(bx<48?-across:across);
     track[9]=depth;

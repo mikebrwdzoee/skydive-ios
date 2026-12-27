@@ -151,14 +151,10 @@ struct RoyaleCoach {
         motionStamp = lastFrame
         let side = royale_flight(p,Int32(CVPixelBufferGetWidth(pixel)),Int32(CVPixelBufferGetHeight(pixel)),
                                  Int32(CVPixelBufferGetBytesPerRow(pixel)),&motion,Int32(min(1000,max(0,dt*1000))))
-        if side != 0 && lastFrame >= plan.barrelCooldown &&
-            (plan.towerRoll == 0 || (plan.barrelSide == Int(side) && plan.impact > lastFrame)) {
-            plan.remember("Goblin Barrel")
-            plan.barrelSide = Int(side)
+        if side != 0 {
             let base = motion.count - 15
-            plan.landingX = Int(motion[base+8])
-            plan.landingY = Int(motion[base+9])
-            plan.impact = lastFrame.addingTimeInterval(Double(motion[base+5])/1000)
+            plan.incomingBarrel(side:Int(side),x:Int(motion[base+8]),y:Int(motion[base+9]),
+                                eta:Int(motion[base+5]),at:lastFrame)
         }
     }
     var lastFrame = Date.distantPast

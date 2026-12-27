@@ -194,9 +194,29 @@ struct PushPlan {
     }
     var impact = Date.distantPast
     var barrelCooldown = Date.distantPast
+    mutating func incomingBarrel(side:Int,x:Int,y:Int,eta:Int,at time:Date) {
+        guard (1...2).contains(side), time >= barrelCooldown else { return }
+        // A second sample of the same flight can move the estimated landing
+        // by a few pixels. Average nearby estimates without merging two lanes.
+        let remaining = impact.timeIntervalSince(time)
+        let updating = barrelSide != 0 && (-0.45...0.8).contains(remaining)
+        if updating {
+            guard barrelSide == side && remaining > 0 else { return }
+            landingX = abs(x-landingX) <= 4 ? (x+landingX)/2 : x
+            landingY = abs(y-landingY) <= 6 ? (y+landingY)/2 : y
+        } else {
+            landingX = x
+            landingY = y
+        }
+        remember("Goblin Barrel")
+        barrelSide = side
+        // Don't keep postponing the tap as the landing is obscured.
+        let predicted = time.addingTimeInterval(Double(eta)/1000)
+        impact = updating ? min(impact,predicted) : predicted
+    }
     var centeredThrow:Bool {
         let center = barrelSide == 1 ? 20 : 76
-        return landingX != 0 && abs(landingX-center) <= 4 && abs(landingY-130) <= 8
+        return landingX != 0 && abs(landingX-center) <= 4 && abs(landingY-130) <= 9
     }
     var towerRoll:Int {
         guard barrelCooldown <= Date(), (-0.45...0.8).contains(impact.timeIntervalSinceNow) else { return 0 }

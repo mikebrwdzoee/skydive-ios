@@ -160,6 +160,26 @@ import CoreVideo
         }
         let electro = PracticeCard(name:"Electro Dragon",cost:5,role:0,feature:[])
         let pump = PracticeCard(name:"Elixir Collector",cost:6,role:2,feature:[])
+        // Osward at 2:34. A weak left contact and five right badges
+        // precede a right Barrel. Keep Tornado available after Archers.
+        plan = PushPlan()
+        plan.solo = true
+        plan.badgeCounts = [1,5]
+        plan.track([317,403,29,-1],at:now)
+        plan.observe(2 | (1<<10) | (2<<16),kinds:[0,0],at:now)
+        let rush = PracticeReading(features:[],hand:[electro,bow,spell,tank],elixir:8,tip:nil)
+        let defendRush = deck.cue(rush,lanes:plan.danger,plan:plan)
+        precondition(defendRush.slot == 2 && defendRush.x > 0.5)
+        plan.played(bow.name,lane:2,context:plan.context(bow.name,true,0))
+        let sampleTime = Date()
+        plan.incomingBarrel(side:2,x:76,y:124,eta:700,at:sampleTime.addingTimeInterval(-0.2))
+        plan.incomingBarrel(side:2,x:75,y:120,eta:400,at:sampleTime)
+        plan.incomingBarrel(side:1,x:18,y:139,eta:276,at:sampleTime)
+        let pull = choice([electro,spell,tank])
+        precondition(plan.expectBait && plan.landingY == 122 && pull.slot == 2 && pull.x > 0.5)
+        plan.played(spell.name,lane:2,context:plan.context(spell.name,true,12))
+        plan.incomingBarrel(side:2,x:76,y:130,eta:100,at:Date())
+        precondition(plan.towerRoll == 0)
         plan = PushPlan()
         plan.solo = true
         plan.observe(3 << 10,kinds:[0,0],at:now)

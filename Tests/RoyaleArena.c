@@ -168,7 +168,53 @@ static void flight(void) {
   }
  }
  memset(img,0,sizeof img);
- puts("PASS: both lanes, sparse throws, post-impact stalls, central miss and stale frames");
+ // A Fireball crossing the river briefly looked like a right Barrel.
+ const int streak[][2]={{66,68},{69,81},{72,88}};
+ memset(state,0,sizeof state);
+ for(int i=0;i<3;i++){
+  memset(img,0,sizeof img);
+  projectile(streak[i][0],streak[i][1]);
+  assert(!royale_flight(&img[0][0][0],W,H,W*4,state,100));
+ }
+ // An occluded launch needs both the descending arc and gold detail.
+ const int fragment[][2]={{31,66},{30,71},{29,76},{27,81},{26,88}};
+ for(int gold=0;gold<2;gold++){
+  memset(state,0,sizeof state);
+  int hit=0;
+  for(int i=0;i<5;i++){
+   memset(img,0,sizeof img);
+   int x=fragment[i][0],y=fragment[i][1];
+   projectile(x,y);
+   if(gold)for(int j=-2;j<=2;j++)for(int k=-1;k<=1;k++){
+    uint8_t *q=img[(y+j)*H/208][(x+k)*W/96];
+    q[2]=255;q[1]=185;
+   }
+   hit|=royale_flight(&img[0][0][0],W,H,W*4,state,100);
+  }
+  assert(hit==gold);
+ }
+ // Replay of a launch over the enemy King that was still airborne at
+ // 1.8 seconds. Both directions should predict a center drop before impact.
+ const int arc[][2]={{50,32},{52,33},{52,34},{52,35},{54,36},{55,37},{58,38},{58,39},
+                     {59,40},{59,41},{60,42},{61,46},{61,49},{63,52},{64,55},{66,59},
+                     {67,64},{67,68},{67,73},{69,79},{69,84},{71,91},{72,95},{75,100}};
+ for(int mirror=0;mirror<2;mirror++){
+  memset(state,0,sizeof state);
+  int predicted=0;
+  for(int t=0;t<24;t++){
+   memset(img,0,sizeof img);
+   projectile(mirror?96-arc[t][0]:arc[t][0],arc[t][1]);
+   int side=royale_flight(&img[0][0][0],W,H,W*4,state,100);
+   if(!side)continue;
+   assert(side==2-mirror);
+   int *meta=state+96*144;
+   if(abs(meta[8]-(mirror?20:76))<=4 && abs(meta[9]-130)<=8 &&
+      t*100+meta[5]>=2400 && t*100+meta[5]<=2900) predicted++;
+  }
+  assert(predicted>=2);
+ }
+ memset(img,0,sizeof img);
+ puts("PASS: both lanes, long and sparse throws, post-impact stalls, central miss and stale frames");
 }
 static void check_bridge(void){
  const uint8_t *p=&img[0][0][0];
