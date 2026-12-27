@@ -37,10 +37,16 @@ extension PracticeDeck {
            let card = reading.hand[slot], reading.elixir >= card.cost {
             let finish = plan.towers.rocketFinish
             let lane = finish == 0 ? plan.rocketLane : finish
-            if finish != 0 || (!plan.towers.critical && reading.elixir >= card.cost+3 && plan.towers.visibleEnemy(lane) &&
-                (plan.far & (3 ^ lane)) == 0 && (!plan.expectAir || airCover(after:card))) {
-                let x = lane == 3 ? 354.0 : (lane == 1 ? 150.0 : 559.0)
-                let y = lane == 3 ? 259.0 : (finish == 0 ? 402.0 : 383.0)
+            // Require two visual Witch hits. Her distant spawns across the
+            // center line must not cancel a tower shot or authorize one alone.
+            let witch = finish == 0 && plan.witchAtTower && (1...2).contains(lane)
+            let otherClear = plan.far & (3 ^ lane) == 0 || (witch && plan.distantOnly(3-lane))
+            let reserve = witch && !plan.expectBait ? 2 : 3
+            if finish != 0 || (!plan.towers.critical && plan.towerRoll == 0 &&
+                reading.elixir >= card.cost+reserve && plan.towers.visibleEnemy(lane) &&
+                otherClear && (!plan.expectAir || airCover(after:card))) {
+                let x = witch ? (lane == 1 ? 197.0 : 512.0) : (lane == 3 ? 354.0 : (lane == 1 ? 150.0 : 559.0))
+                let y = witch ? 419.0 : (lane == 3 ? 259.0 : (finish == 0 ? 402.0 : 383.0))
                 return ArenaCue(slot:slot+1,name:card.name,x:x/709,y:y/1536,
                                 location:finish == 0 ? "Rocket tower and support" : "Rocket low tower")
             }
@@ -62,8 +68,9 @@ extension PracticeDeck {
         // veto the tank, the investment and both spells at the same time.
         if plan.solo && plan.stalledAtTen && reading.elixir == 10 && plan.towerRoll == 0 &&
             plan.lane == 0 && cards.count == 4 &&
-            Set(cards.compactMap { $0?.name.lowercased() }) == Set(["golem","elixir collector","rocket","tornado"]) {
-            if !defense && !plan.towers.kingAtRisk && !plan.hasFront,
+            cards.contains(where: { $0?.name.lowercased() == "golem" }) &&
+            cards.allSatisfy({ ["golem","elixir collector","rocket","tornado","lumberjack"].contains($0?.name.lowercased() ?? "") }) {
+            if !defense && !plan.towers.kingAtRisk && !plan.hasFront && !plan.expectSiege,
                let i = cards.firstIndex(where: { $0?.name.lowercased() == "golem" }),
                let unit = cards[i], unit.cost <= reading.elixir {
                 let right = plan.towers.pressure == 2
@@ -71,7 +78,7 @@ extension PracticeDeck {
                 let x: Double = right ? (same ? 466 : 539) : (same ? 243 : 170)
                 return ArenaCue(slot:i+1,name:unit.name,x:x/709,y:1112.0/1536,location:right ? "Right rear push" : "Left rear push")
             }
-            if defense && plan.close & side != 0 && !plan.ignoreContact(side-1) &&
+            if defense && !cards.contains(where: { $0?.name.lowercased() == "lumberjack" }) && plan.close & side != 0 && !plan.ignoreContact(side-1) &&
                 (plan.deep & side != 0 || plan.groups & side != 0) &&
                 (threat != 0 || plan.health[side-1] > 24 || plan.badgeCounts[side-1] >= 4) &&
                 ![PushPlan.spirit,PushPlan.xbow,5].contains(threat),

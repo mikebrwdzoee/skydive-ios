@@ -257,6 +257,7 @@ struct RoyaleCoach {
         plan.bridgeSiege = priorBridge == bridge ? bridge : 0
         priorBridge = bridge
         plan.rocketLane = 0
+        plan.witchAtTower = false
         for side in 0..<2 {
             plan.badgeCounts[side] = (Int(sides[side]) >> 10) & 63
             let contacts = samples.indices.compactMap { i -> Int32? in
@@ -273,6 +274,7 @@ struct RoyaleCoach {
                 if previous.indices.contains(i) && previous[i] & matches[i] & (16 << side) != 0 &&
                     ["witch","wizard","musketeer","archer queen","executioner","sparky","elixir collector"].contains(PushPlan.baseName(samples[i].name)) {
                     plan.rocketLane = side+1
+                    plan.witchAtTower = PushPlan.baseName(samples[i].name) == "witch"
                 }
                 return kind
             }

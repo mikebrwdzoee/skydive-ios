@@ -43,6 +43,10 @@ struct PushPlan {
         for i in 0..<2 {
             let y = Int(details[i])
             let dy = y-heights[i]
+            if dt <= 0 || dt > 0.8 || abs(y-anchorHeight[i]) > 3 {
+                stationarySince[i] = time
+                anchorHeight[i] = y
+            }
             if heights[i] > 0 && y >= 260 && dt > 0 && dt <= 1.5 &&
                 dy >= 10 && Double(dy)/dt > 42 && Double(dy)/dt < 160 {
                 rushUntil[i] = time.addingTimeInterval(1.4)
@@ -68,6 +72,13 @@ struct PushPlan {
     }
     var freshHog = 0
     var rocketLane = 0
+    var witchAtTower = false
+    func distantOnly(_ lane:Int) -> Bool {
+        (1...2).contains(lane) && heights[lane-1] < 295 && types[lane-1] == 0 &&
+            badgeCounts[lane-1] == 0 && rushing & lane == 0
+    }
+    private var stationarySince = [Date.distantPast,Date.distantPast]
+    private var anchorHeight = [0,0]
     var bridgeSiege = 0
     func siegeAim(_ lane:Int) -> (x:Double,y:Double)? {
         guard solo, (1...2).contains(lane), danger == lane, types[lane-1] == Self.xbow,
@@ -257,7 +268,15 @@ struct PushPlan {
         for i in 0..<2 {
             let bit = 1 << i
             if (raw >> 14) & bit != 0 { farUntil[i] = time.addingTimeInterval(1.1) }
-            if incoming & bit != 0 { seenUntil[i] = time.addingTimeInterval(0.85) }
+            // A stationary Tesla above the river was refreshing danger forever.
+            // Never suppress a crossing, a second badge or a recognized attacker.
+            let stationary = solo && stalledAtTen && (295...325).contains(heights[i]) &&
+                time.timeIntervalSince(stationarySince[i]) >= 1.5 && badgeCounts[i] <= 1 &&
+                near & bit == 0 && rushing & bit == 0 && groups & bit == 0 &&
+                (kinds[i] == Self.tesla || kinds[i] == 0) &&
+                (types[i] == Self.tesla || types[i] == 0)
+            if stationary { seenUntil[i] = .distantPast }
+            else if incoming & bit != 0 { seenUntil[i] = time.addingTimeInterval(0.85) }
             if time < farUntil[i] { far |= bit }
             if time < seenUntil[i] { danger |= bit }
             if kinds[i] == Self.witch { witchUntil[i] = time.addingTimeInterval(1.6) }
@@ -394,4 +413,3 @@ struct PushPlan {
         return "Saved result. \(count) matches learned."
     }
 }
-

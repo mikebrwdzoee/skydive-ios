@@ -429,6 +429,35 @@ import CoreVideo
         precondition(splash.slot == 1 && splash.y < 0.28 && splash.x > 0.5)
         plan.far = 3
         precondition(choice([rocket,spell]).slot != 1)
+        for side in 1...2 {
+            var window = plan
+            window.rocketLane = side
+            window.witchAtTower = true
+            window.track(side == 2 ? [244,291,-1,-1] : [291,244,-1,-1],at:now)
+            window.observe(3 << 14,kinds:side == 2 ? [0,PushPlan.witch] : [PushPlan.witch,0],at:now)
+            let hand = PracticeReading(features:[],hand:[rocket,pump,tank,monk],elixir:8,tip:nil)
+            let shot = deck.cue(hand,lanes:0,plan:window)
+            precondition(shot.slot == 1 && (shot.x > 0.5) == (side == 2) && shot.y < 0.28)
+            precondition(deck.cue(hand,lanes:3-side,plan:window).name != "Rocket")
+            window.witchAtTower = false
+            window.rocketLane = 0
+            precondition(deck.cue(hand,lanes:0,plan:window).name != "Rocket")
+        }
+        var staticTesla = PushPlan()
+        staticTesla.solo = true
+        staticTesla.badgeCounts = [1,0]
+        for tick in 0...8 {
+            let t = now.addingTimeInterval(Double(tick-8)*0.3)
+            staticTesla.meter(10,at:t)
+            staticTesla.track([311,0,55,-1],at:t)
+            staticTesla.observe(1 << 10,kinds:[PushPlan.tesla,0],at:t)
+        }
+        let jam = PracticeReading(features:[],hand:[melee,pump,tank,rocket],elixir:10,tip:nil)
+        precondition(staticTesla.danger == 0 && deck.cue(jam,lanes:0,plan:staticTesla).name == "Golem")
+        staticTesla.track([370,0,94,-1],at:now.addingTimeInterval(0.3))
+        staticTesla.observe(1,kinds:[2,0],at:now.addingTimeInterval(0.3))
+        precondition(staticTesla.danger == 1)
+        print("PASS: eight-elixir Witch tower shots, opposite pressure and stationary Tesla recovery")
         plan.far = 0
         plan.remember("Balloon")
         precondition(choice([rocket,spell]).slot != 1)

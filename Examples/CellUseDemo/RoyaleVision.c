@@ -268,7 +268,8 @@ static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t
         int edge=x<w/2 ? x : w-x;
         if(edge>=w*10/100 && edge<=w*34/100 && y*1000/h>=565 && y*1000/h<=665)
             matches[best]|=lane<<2;
-        if(abs(edge*709/w-151)<=32 && abs(y*1536/h-377)<=23)
+        if((abs(edge*709/w-151)<=32 && abs(y*1536/h-377)<=23) ||
+           (abs(edge*709/w-209)<=18 && abs(y*1536/h-321)<=30))
             matches[best]|=lane<<4;
         if(edge>=w*12/100 && edge<=w*32/100 && y>=h*48/100 && y<=h*565/1000)
             matches[best]|=lane<<6;
@@ -346,7 +347,7 @@ int royale_scan_bridge(const uint8_t *p,int w,int h,int s,const uint8_t *bank,in
         for (int x=w*7/100;x<w*93/100;x++) {
             if (!numeral(row+4*x) && !numeral(row+4*(x-d)) && !numeral(row+4*(x+d))) continue;
             // Tower HP labels and level icons are not troops.
-            if (y>=h*15/100 && y<h*24/100 && ((x>w/8 && x<w*29/100) || (x>w*70/100 && x<w*87/100))) continue;
+            if (y>=h*15/100 && y<h*24/100 && ((x>w/8 && x<w*27/100) || (x>w*73/100 && x<w*87/100))) continue;
             if (!badge(row+4*x,s,d) && (y<h*29/100 || !rails(row+4*x,s,d))) continue;
             // Require a vertical numeral stroke, not a round skull or glint.
             int stroke=0;
