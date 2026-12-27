@@ -236,6 +236,10 @@ import CoreVideo
         precondition(choice([bow,electro,melee,pump]).slot == 1)
         print("PASS: pump, weak tower targeting, late escort and health-aware early interception")
         let monk = PracticeCard(name:"Monk",cost:5,role:1,feature:[])
+        let gray = [UInt8](repeating:155,count:144)
+        let color = Array(repeating:[UInt8(220),100,30],count:48).flatMap { $0 }
+        let grayHand = PracticeReading(features:[gray,color],hand:[monk,melee],elixir:5,tip:nil)
+        precondition(!grayHand.playable(0) && grayHand.playable(1) && !grayHand.playable(2))
         var shield = PushPlan()
         shield.solo = true
         shield.close = 2

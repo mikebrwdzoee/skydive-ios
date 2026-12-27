@@ -149,7 +149,7 @@ import DeviceHubMedia
             let cue = coach.cue
             let slot = cue.slot - 1
             guard calibrated(slot), let card = read.hand[slot],
-                  card.name == cue.name, read.elixir >= card.cost else {
+                  card.name == cue.name, read.playable(slot) else {
                 diagnostic = String(read.elixir) + " elixir · " + String(read.hand.compactMap { $0 }.count) +
                     "/4 cards · " + (coach.plan.danger != 0 ? "defending" : "watching")
                 return nil

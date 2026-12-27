@@ -183,6 +183,16 @@ struct PracticeReading {
     var evolved = 0
     var gold = 0
     var monkReady = false
+    // A gray portrait can inform strategy. Never select it on meter
+    // evidence alone during a transition or a mistaken identification.
+    func playable(_ slot:Int) -> Bool {
+        guard hand.indices.contains(slot), let card = hand[slot], card.cost <= elixir,
+              features.indices.contains(slot), features[slot].count == 144 else { return false }
+        let ref = features[slot]
+        return stride(from:0,to:144,by:3).reduce(0) {
+            $0 + abs(Int(ref[$1])-Int(ref[$1+2]))
+        } > 480
+    }
     var labels:String {
         hand.indices.map { i -> String in
             guard let card = hand[i] else { return "?" }
