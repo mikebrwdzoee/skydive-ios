@@ -43,7 +43,7 @@ struct TowerState {
             Int(royale_health(base,Int32(CVPixelBufferGetWidth(p)),Int32(CVPixelBufferGetHeight(p)),
                               Int32(CVPixelBufferGetBytesPerRow(p)),Int32(i),duo ? 1 : 0))
         }
-        if time.timeIntervalSince(last) > 0.9 {
+        if time.timeIntervalSince(last) > 1.5 {
             gaps = [nil,nil,nil,nil]
             lowReads = [0,0,0,0]
             hits = [0,0,0,0]

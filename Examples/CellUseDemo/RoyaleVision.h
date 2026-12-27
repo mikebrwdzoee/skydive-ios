@@ -36,6 +36,7 @@ int royale_health(const uint8_t *p,int w,int h,int s,int index,int duo);
 // details: leading left/right badge height in thousandths, then left/right HP percent (-1 unknown).
 int royale_track(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count,int32_t *perLane,int32_t *details);
 
+bool royale_monk_ready(const uint8_t *p,int w,int h,int stride);
 int royale_trim(const uint8_t *p,int w,int h,int s,int slot);
 
 // 1 lobby, 2 Decks, 0 unknown.

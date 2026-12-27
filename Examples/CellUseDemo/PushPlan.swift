@@ -46,6 +46,19 @@ struct PushPlan {
         }
         observation = time
     }
+    private(set) var monkDeployed = Date.distantPast
+    private var monkLane = 0
+    private var readyAt = Date.distantPast
+    private(set) var protect = false
+    func shouldProtect(at stamp:Date) -> Bool { protect && readyAt == stamp }
+    mutating func protection(ready:Bool, threats:Int, elixir:Int, at time:Date) {
+        let age = time.timeIntervalSince(monkDeployed)
+        let gap = time.timeIntervalSince(readyAt)
+        protect = solo && ready && gap > 0 && gap <= 0.55 && (0...6).contains(age) &&
+            monkLane != 0 && threats & monkLane != 0 && close & monkLane != 0 &&
+            towerRoll == 0 && freshHog == 0 && elixir >= (expectBait ? 4 : 1)
+        readyAt = ready ? time : .distantPast
+    }
     var freshHog = 0
     var rocketLane = 0
     var close = 0
@@ -285,6 +298,12 @@ struct PushPlan {
         decisions.insert(context)
         let now = Date()
         let card = name.lowercased()
+        if card == "monk" {
+            monkLane = lane
+            monkDeployed = now
+            readyAt = .distantPast
+            protect = false
+        }
         if card.contains("electro dragon") { electroUntil[lane-1] = now.addingTimeInterval(6) }
         if card.contains("collector") || card.contains("pump") {
             pumpLane = lane

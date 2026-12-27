@@ -85,8 +85,20 @@ struct PracticeDeck: Codable, Equatable, Sendable {
         let stride = Int32(CVPixelBufferGetBytesPerRow(pixel))
         let bank = cards.flatMap(\.feature)
         var dim = [UInt8]()
+        var alternate = [UInt8]()
         for card in cards {
             var portraits = (card.dimmedForms ?? []).filter { $0.count == 144 }
+            // Older presets stored some gray portraits as alternates.
+            // Include them in the same competition as the other gray cards.
+            var color = card.feature
+            if let ref = card.alternate, ref.count == 144 {
+                let chroma = Swift.stride(from:0,to:144,by:3).reduce(0) {
+                    $0 + abs(Int(ref[$1])-Int(ref[$1+2]))
+                }
+                if chroma <= 480 { portraits.append(ref) }
+                else { color = ref }
+            }
+            alternate.append(contentsOf:color)
             if let primary = card.dimmed, primary.count == 144 { portraits.insert(primary,at:0) }
             dim.append(contentsOf:portraits.prefix(5).flatMap { $0 })
             dim.append(contentsOf:repeatElement(UInt8(0),count:144*max(0,5-portraits.count)))
@@ -101,13 +113,9 @@ struct PracticeDeck: Codable, Equatable, Sendable {
             if !ok { bytes = [UInt8](repeating:0,count:144) }
             var match = Int(royale_recognize(data,w,h,stride,Double(point.x),Double(point.y),
                                                    bytes,bank,Int32(cards.count)))
-            if match < 0 && cards.contains(where:{ $0.alternate?.count == 144 }) {
-                let variants = cards.map { card -> [UInt8] in
-                    if let other = card.alternate, other.count == 144 { return other }
-                    return card.feature
-                }
+            if match < 0 && alternate != bank {
                 match = Int(royale_recognize(data,w,h,stride,Double(point.x),Double(point.y),
-                                              bytes,variants.flatMap { $0 },Int32(cards.count)))
+                                              bytes,alternate,Int32(cards.count)))
             }
             if match < 0 && ok && !dim.isEmpty {
                 match = Int(royale_dimmed(data,w,h,stride,Double(point.x),Double(point.y),dim,Int32(cards.count)))
@@ -157,6 +165,7 @@ struct PracticeDeck: Codable, Equatable, Sendable {
             }
         }
         var result = PracticeReading(features:features,hand:hand,elixir:Int(amount),tip:tip)
+        result.monkReady = royale_monk_ready(data,w,h,stride)
         for i in hand.indices where hand[i] != nil {
             let trim = royale_trim(data,w,h,stride,Int32(i))
             if trim == 2 { result.evolved |= 1 << i }
@@ -173,6 +182,7 @@ struct PracticeReading {
     let tip: String?
     var evolved = 0
     var gold = 0
+    var monkReady = false
     var labels:String {
         hand.indices.map { i -> String in
             guard let card = hand[i] else { return "?" }
@@ -255,7 +265,7 @@ extension PracticeDeck {
               !normal.hand.indices.contains(where:{ $0 != slot && normal.hand[$0]?.id == card.id }) else { return nil }
         var hand = normal.hand
         hand[slot] = card
-        return (slot,PracticeReading(features:normal.features,hand:hand,elixir:normal.elixir,tip:nil,evolved:normal.evolved,gold:normal.gold))
+        return (slot,PracticeReading(features:normal.features,hand:hand,elixir:normal.elixir,tip:nil,evolved:normal.evolved,gold:normal.gold,monkReady:normal.monkReady))
     }
     private func raised(_ normal:PracticeReading,_ high:PracticeReading,slot:Int,card:PracticeCard) -> Bool {
         let h = high.features[slot], n = normal.features[slot]

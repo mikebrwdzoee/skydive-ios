@@ -17,6 +17,7 @@ import DeviceHubMedia
     private var profile = -1
     private(set) var placementMS = 0
     private var tracker = PlayTracker()
+    private var protectedMonk = Date.distantPast
     private var selectedAt:Date?
     private var attempted:(String,Int,String)?
     private var next = Date.distantPast
@@ -130,6 +131,19 @@ import DeviceHubMedia
             }
             guard !boundary && raised == nil else {
                 diagnostic = "Checking raised portrait"
+                return nil
+            }
+            // One attempt per confirmed deployment. Never interrupt a
+            // selected card, a timed pull or an immediate tower finish.
+            if code == 0 && read.monkReady && coach.plan.shouldProtect(at:stamp) && read.elixir >= 1 &&
+                coach.plan.monkDeployed > protectedMonk && coach.plan.towers.rocketFinish == 0 &&
+                coach.plan.towerRoll == 0 && coach.plan.danger != 3 &&
+                deck.cards.contains(where: { $0.name.lowercased() == "monk" }) {
+                protectedMonk = coach.plan.monkDeployed
+                diagnostic = "Monk protection against ranged attack"
+                next = stamp.addingTimeInterval(0.45)
+                do { try await tap(635.0/709,1196.0/1536) }
+                catch { if valid() { diagnostic = "Monk protection unconfirmed" } }
                 return nil
             }
             let cue = coach.cue

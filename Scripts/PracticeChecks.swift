@@ -236,6 +236,19 @@ import CoreVideo
         precondition(choice([bow,electro,melee,pump]).slot == 1)
         print("PASS: pump, weak tower targeting, late escort and health-aware early interception")
         let monk = PracticeCard(name:"Monk",cost:5,role:1,feature:[])
+        var shield = PushPlan()
+        shield.solo = true
+        shield.close = 2
+        shield.played("Monk",lane:2,context:"defense-8")
+        let deployed = shield.monkDeployed
+        for (i,mask) in [2,1,2,2,2].enumerated() {
+            shield.protection(ready:i != 3,threats:mask,elixir:1,at:deployed.addingTimeInterval(Double(i)*0.2))
+            precondition(shield.protect == (i == 2))
+        }
+        shield.protection(ready:true,threats:2,elixir:0,at:deployed.addingTimeInterval(1))
+        precondition(!shield.protect)
+        shield.protection(ready:true,threats:2,elixir:1,at:deployed.addingTimeInterval(8))
+        precondition(!shield.protect)
         let rocket = PracticeCard(name:"Rocket",cost:6,role:1,feature:[])
         plan = PushPlan()
         plan.solo = true

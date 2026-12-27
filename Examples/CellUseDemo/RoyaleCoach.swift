@@ -204,7 +204,7 @@ struct RoyaleCoach {
               f.metadata.generation.rawValue == model.session?.id.rawValue,
               f.metadata.receivedAt > lastFrame, -f.metadata.receivedAt.timeIntervalSinceNow < 1 else { return nil }
         // After any interruption require a second matching decision before input.
-        if f.metadata.receivedAt.timeIntervalSince(lastFrame) > 2.0 {
+        if f.metadata.receivedAt.timeIntervalSince(lastFrame) > 0.9 {
             previousCue = .waiting
             previous = []
         }
@@ -230,7 +230,8 @@ struct RoyaleCoach {
             }
             plan.towers.update(screen,code:layout,time:lastFrame)
         }
-        guard let screen = cachedScreen, let reading = cachedRead, reading.elixir >= 0 else {
+        guard let screen = cachedScreen, let reading = cachedRead,
+              reading.elixir >= 0 || (0..<4).contains(layout) else {
             previousCue = .waiting
             previous = []
             pendingAmount = nil
@@ -247,6 +248,7 @@ struct RoyaleCoach {
         var kinds: [Int32] = [0,0]
         var goblins = [false,false]
         var hogApproach = 0
+        var projectiles = 0
         plan.rocketLane = 0
         for side in 0..<2 {
             plan.badgeCounts[side] = (Int(sides[side]) >> 10) & 63
@@ -255,6 +257,10 @@ struct RoyaleCoach {
                 let kind = PushPlan.classify(samples[i].name)
                 if kind == PushPlan.goblins && matches[i] & (4 << side) != 0 { goblins[side] = true }
                 if kind == 5 && matches[i] & (64 << side) != 0 { hogApproach |= 1 << side }
+                if previous.indices.contains(i) && previous[i] & matches[i] & (1 << side) != 0 &&
+                    ["x-bow","xbow","musketeer","firecracker","archer queen","princess","dart goblin"].contains(PushPlan.baseName(samples[i].name)) {
+                    projectiles |= 1 << side
+                }
                 // Require the same valuable target in the narrow tower zone
                 // across frames. A moving troop outside it invalidates the cue.
                 if previous.indices.contains(i) && previous[i] & matches[i] & (16 << side) != 0 &&
@@ -293,6 +299,8 @@ struct RoyaleCoach {
         }
         plan.observe(mask,kinds:kinds,at:lastFrame)
         plan.freshHog &= hogApproach
+        plan.protection(ready:reading.monkReady && selectedSlot == nil && layout == 0,
+                        threats:projectiles,elixir:reading.elixir,at:lastFrame)
         let prior = previous
         previous = matches
         var enemy = ""
@@ -302,6 +310,13 @@ struct RoyaleCoach {
             let gap = -(seen[key] ?? Date.distantPast).timeIntervalSinceNow
             seen[key] = Date()
             if gap > 6 { enemy += " Possible " + log(name) + "." }
+        }
+        // Enemy tracking still advances between plays at zero elixir.
+        guard reading.elixir >= 0 else {
+            previousCue = .waiting
+            pendingAmount = nil
+            summary = "Tracking board · waiting for meter"
+            return nil
         }
         let amount = reading.elixir
         let lanes = plan.danger

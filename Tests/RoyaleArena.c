@@ -10,6 +10,25 @@ static void bar(int x,int y,int span,int depth){
  for(int j=y;j<y+depth;j++)for(int i=x-span/2;i<x+span/2;i++)img[j][i][2]=255;
 }
 static int check(const uint8_t *bank,int n){return royale_arena(&img[0][0][0],W,H,W*4,bank,n);}
+static void check_monk(void){
+ const uint8_t *p=&img[0][0][0];
+ const uint8_t cyan[]={250,210,25},gold[]={30,135,220},purple[]={214,45,205};
+ memset(img,0,sizeof img);
+ assert(!royale_monk_ready(p,W,H,W*4));
+ for(int stage=0;stage<3;stage++){
+   for(int y=1140;y<1240;y++) for(int x=575;x<681;x++){
+     int badge=x<621 && y<1190;
+     if(badge && stage<2) continue;
+     int d=(x-635)*(x-635)+(y-1196)*(y-1196);
+     if(d>=41*41 && !badge) continue;
+     const uint8_t *color=badge?purple:(stage && d<24*24?gold:cyan);
+     memcpy(img[y*H/1536][x*W/709],color,3);
+   }
+   assert(royale_monk_ready(p,W,H,W*4)==(stage==2));
+ }
+ memset(img,0,sizeof img);
+ puts("PASS: ability button needs ring, hands and elixir badge");
+}
 static void check_dimmed(void){
  const uint8_t *p=&img[0][0][0];
  uint8_t bank[10*144]={0};
@@ -185,6 +204,7 @@ int main(){
  assert(details[1]>500 && details[3]==-1);
  assert(details[0]<395 && details[2]>=5 && details[2]<=30);
  memset(img,0,sizeof img);
+ check_monk();
  check_dimmed();
  check_health();
  assert(check(NULL,0)==0);

@@ -514,6 +514,23 @@ int royale_health(const uint8_t *p,int w,int h,int s,int index,int duo) {
     return amount;
 }
 
+// Solo HUD. The one-elixir badge, blue ring and hands must all be
+// present. Neither a gray cooldown nor a gold portrait is sufficient.
+bool royale_monk_ready(const uint8_t *p,int w,int h,int s) {
+    if(!valid(p,w,h,s)) return false;
+    int cyan=0,purple=0,gold=0;
+    for(int y=1140;y<1240;y+=3) for(int x=575;x<681;x+=3) {
+        const uint8_t *q=p+(y*h/1536)*s+4*(x*w/709);
+        int b=q[0],g=q[1],r=q[2];
+        if(x<621 && y<1190) purple+=r>150 && b>125 && g<92;
+        if((x-635)*(x-635)+(y-1196)*(y-1196)<41*41) {
+            cyan+=b>160 && g>125 && b>r+75 && g>r+60;
+            gold+=r>105 && r>g+20 && g>b+22;
+        }
+    }
+    return cyan>=100 && purple>=45 && gold>=75;
+}
+
 // Visible form cues only. Gold trim is not proof that an ability can be used.
 int royale_trim(const uint8_t *p,int w,int h,int s,int slot) {
     if(!valid(p,w,h,s) || slot<0 || slot>3) return 0;
