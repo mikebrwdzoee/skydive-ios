@@ -40,16 +40,18 @@ struct PracticeDeck: Codable, Equatable, Sendable {
                   roles.indices.contains($0.role) && !$0.name.isEmpty && $0.name.count <= 24 }),
               (0...10).contains(deck.reserve), (1...3).contains(deck.intent) else { return Self.preset() }
         if deck.cards.isEmpty && deck.points == Self().points { return Self.preset() }
-        // Supply newly bundled dimmed portraits without replacing user samples.
-        let defaults = Self.preset().cards
-        var merged = deck
+        return deck.updatingPortraits(from: Self.preset().cards)
+    }
+
+    func updatingPortraits(from defaults: [PracticeCard]) -> Self {
+        var merged = self
         // Only upgrade the original bundled lineup. Leave custom decks intact.
         let replacements = ["4692d5ee-6d21-5bba-b743-c38205b32e5d":"Monk",
                             "1998e4d4-2655-4d9d-b04b-652038af1c68":"Rocket"]
-        let oldIDs = Set(deck.cards.map { $0.id.uuidString.lowercased() })
+        let oldIDs = Set(cards.map { $0.id.uuidString.lowercased() })
         let shared = Set(defaults.filter { !replacements.values.contains($0.name) }.map { $0.id.uuidString.lowercased() })
         if shared.count == 6 && oldIDs == shared.union(replacements.keys) {
-            merged.cards = deck.cards.map { card in
+            merged.cards = cards.map { card in
                 guard let name = replacements[card.id.uuidString.lowercased()] else { return card }
                 return defaults.first { $0.name == name } ?? card
             }
@@ -60,6 +62,12 @@ struct PracticeDeck: Codable, Equatable, Sendable {
                 if card.dimmed == nil { merged.cards[i].dimmed = sample.dimmed }
                 if card.ground == nil { merged.cards[i].ground = sample.ground }
                 if let bundled = sample.dimmedForms {
+                    // Presets with four variants need replacement to get corrections.
+                    // Keep learned portraits and custom IDs on the append-only path.
+                    if card.id == sample.id && card.feature == sample.feature && card.dimmed == sample.dimmed {
+                        merged.cards[i].dimmedForms = bundled
+                        continue
+                    }
                     var forms = card.dimmedForms ?? []
                     for ref in bundled where forms.count < 4 && !forms.contains(ref) { forms.append(ref) }
                     merged.cards[i].dimmedForms = forms

@@ -275,6 +275,34 @@ import CoreVideo
         shield.protection(ready:true,threats:2,elixir:1,at:deployed.addingTimeInterval(8))
         precondition(!shield.protect)
         let rocket = PracticeCard(name:"Rocket",cost:6,role:1,feature:[])
+        // Replay: a Golem from the back left the 807/3052 tower undefended.
+        // When the lane is safe, keep the Dragon and delayed Lumberjack sequence.
+        for side in 1...2 {
+            plan = PushPlan()
+            plan.solo = true
+            plan.weights = [:]
+            plan.clearSince = now.addingTimeInterval(-4)
+            let weakLane = arena(side == 1 ? [26,100,55,100] : [100,26,100,55])
+            plan.towers.update(weakLane,code:0,time:now.addingTimeInterval(-0.3))
+            plan.towers.update(weakLane,code:0,time:now)
+            let guardCue = choice([tank,electro,monk,rocket])
+            precondition(guardCue.name != "Golem" && guardCue.slot > 0)
+            plan.towers = TowerState()
+            plan.played(tank.name,lane:side,context:"open-golem")
+            plan.frontSince = now.addingTimeInterval(-7)
+            let firstEscort = choice([monk,melee,electro,spell])
+            precondition(firstEscort.name == "Electro Dragon" && (firstEscort.x < 0.5) == (side == 1))
+            plan.played(electro.name,lane:side,context:"support-electro dragon")
+            precondition(choice([melee,spell]).slot == 0)
+            plan.frontSince = now.addingTimeInterval(-15)
+            plan.electroUntil[side-1] = now.addingTimeInterval(-2)
+            let lateEscort = choice([monk,melee,spell,rocket])
+            precondition(lateEscort.name == "Lumberjack" && (lateEscort.x < 0.5) == (side == 1))
+            let air = deck.cue(PracticeReading(features:[],hand:[melee,bow],elixir:5,tip:nil),
+                               lanes:3-side,threat:1,plan:plan)
+            precondition(air.name == "Archers" && (air.x < 0.5) != (side == 1))
+        }
+        print("PASS: mirrored Golem escorts, weak tower and opposite air pressure")
         // The 44 HP loss: a nearby support unit cannot justify a nonlethal
         // Rocket. Repeated low reads on the other side still allow a finish.
         plan = PushPlan()
@@ -587,6 +615,24 @@ import CoreVideo
     }
 
     static func main() throws {
+        let presetURL = URL(fileURLWithPath:"Config/Arena/ArenaSamples.json")
+        let samples = try JSONDecoder().decode([PracticeCard].self, from: Data(contentsOf:presetURL))
+        precondition(samples.count == 8 && Set(samples.map(\.id)).count == 8)
+        for card in samples {
+            let forms = card.dimmedForms ?? []
+            precondition(forms.count <= 4 && forms.allSatisfy { $0.count == 144 })
+        }
+        var saved = PracticeDeck()
+        let dragon = samples.first { $0.name == "Electro Dragon" }!
+        var stale = dragon
+        stale.dimmedForms = Array(repeating: [UInt8](repeating: 42, count: 144), count: 4)
+        var taught = stale
+        taught.id = UUID()
+        saved.cards = [stale, taught]
+        let refreshed = saved.updatingPortraits(from: samples)
+        precondition(refreshed.cards == [dragon, taught])
+        precondition(refreshed.updatingPortraits(from: samples) == refreshed)
+        print("PASS: full preset portrait refresh preserves taught samples")
         checkDefense()
         var cycle = MatchLifecycle()
         let intro = Date()
@@ -718,4 +764,3 @@ import CoreVideo
         print("PASS: practice mode, display privacy, frame timing and coaching")
     }
 }
-

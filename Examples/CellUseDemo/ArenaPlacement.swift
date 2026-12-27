@@ -227,7 +227,10 @@ extension PracticeDeck {
             if plan.solo && n == "golem" && reading.elixir < 10 && cards.count == 4 && cards.allSatisfy({
                 ["golem","rocket","tornado","elixir collector"].contains($0?.name.lowercased() ?? "")
             }) && plan.nextCard == nil && !plan.late { continue }
-            if kind == 4 && plan.towers.exposed != 0 && !plan.late && cards.contains(where: { $0?.name.lowercased() == "archers" }) { continue }
+            // With a damaged tower, protect the lane before spending eight
+            // elixir on a slow opening. Keep late comeback pushes available.
+            if kind == 4 && plan.towers.exposed != 0 && !plan.late &&
+                cards.contains(where: { ["archers","electro dragon"].contains($0?.name.lowercased() ?? "") }) { continue }
             if kind == 4 && !(capped && plan.quiet) && (reading.elixir < 10 || plan.counter) { continue }
             // A quiet early bank takes priority over an unbacked opening Golem.
             if kind == 5 && plan.solo && plan.towers.canPump && plan.quiet && !follow &&
@@ -263,6 +266,10 @@ extension PracticeDeck {
                 if plan.supportCount == 0 && kind == 3 { score += 24 }
                 if plan.supportCount == 0 && (n == "dragon rider" || (n == "spirit empress" && candidate.cost >= 6)) { score += 27 }
                 if plan.supportCount > 0 && kind == 1 && plan.frontAge >= 9 { score += 42 }
+                // After the ranged escort, send the fast melee unit late enough
+                // to catch the tank at the river. Leave defense scoring alone.
+                if plan.supportCount == 1 && n == "lumberjack" && plan.frontAge >= 9 &&
+                    plan.electroUntil[side-1] > plan.frontSince.addingTimeInterval(6) { score += 18 }
                 if plan.supportCount >= 2 && n == "archers" { score += 52 }
             }
             if plan.counter && !defense && kind == 1 { score += 26 }
@@ -287,7 +294,7 @@ extension PracticeDeck {
             point = (right ? 487 : 222,nearby ? 850 : 986,lane + " stun Witch and spawns")
         } else if name == "spirit empress" && card.cost == 3 && defense {
             point = (right ? 518 : 191,849,lane + " ground intercept")
-        } else if name == "archers" && !defense && !follow && plan.towers.exposed != 0 {
+        } else if (name == "archers" || name == "electro dragon") && !defense && !follow && plan.towers.exposed != 0 {
             point = (plan.towers.exposed == 1 ? 225 : 484,1060,"Guard weaker lane")
         } else if name == "archers" && !defense && !follow && plan.quiet && plan.solo &&
             plan.towers.balancedTargets && plan.towers.exposed == 0 && plan.far == 0 {
