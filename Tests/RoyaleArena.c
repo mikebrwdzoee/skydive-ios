@@ -169,12 +169,14 @@ static void flight(void) {
  }
  memset(img,0,sizeof img);
  // A Fireball crossing the river briefly looked like a right Barrel.
- const int streak[][2]={{66,68},{69,81},{72,88}};
- memset(state,0,sizeof state);
- for(int i=0;i<3;i++){
-  memset(img,0,sizeof img);
-  projectile(streak[i][0],streak[i][1]);
-  assert(!royale_flight(&img[0][0][0],W,H,W*4,state,100));
+ const int streaks[][3][2]={{{66,68},{69,81},{72,88}},{{51,39},{56,53},{61,60}}};
+ for(int k=0;k<2;k++){
+  memset(state,0,sizeof state);
+  for(int i=0;i<3;i++){
+   memset(img,0,sizeof img);
+   projectile(streaks[k][i][0],streaks[k][i][1]);
+   assert(!royale_flight(&img[0][0][0],W,H,W*4,state,k?200:100));
+  }
  }
  // An occluded launch needs both the descending arc and gold detail.
  const int fragment[][2]={{31,66},{30,71},{29,76},{27,81},{26,88}};

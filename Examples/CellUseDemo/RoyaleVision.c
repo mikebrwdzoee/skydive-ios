@@ -697,7 +697,7 @@ int royale_flight(const uint8_t *p,int w,int h,int stride,int32_t *state,int ms)
     // A short streak at the river can be a Fireball, a friendly Rocket
     // trail or an impact. Require a longer approach if launch was hidden.
     if(!launched && (track[2]<5 || elapsed<380 || track[3]>74 || track[6]>19)) return 0;
-    if(track[2]<3 || fall<14 || track[3]>92 || by<58 || by>134 ||
+    if(track[2]<3 || (launched && elapsed<500) || fall<14 || track[3]>92 || by<58 || by>134 ||
        lateral<12 || lateral>39 || lateral-track[6]<3 ||
        fall*1000<elapsed*(launched?21:32)) return 0;
     // In 96 x 208 coordinates, horizontal progress is nearly linear;
@@ -731,6 +731,9 @@ int royale_flight(const uint8_t *p,int w,int h,int stride,int32_t *state,int ms)
         if(cost<error){error=cost;across=x;depth=y;}
     }
     if(across<17 || across>40 || depth<114 || depth>146) return 0;
+    // Off-center shots need launch evidence. Partial tracks toward
+    // Collectors behind a Princess Tower also fit Fireball trajectories.
+    if(!launched && abs(across-28)>4) return 0;
     int eta=(depth-by)*elapsed/fall;
     // The descending barrel accelerates toward its shadow.
     eta=eta*(by+track[3])/(depth+by);
