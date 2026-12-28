@@ -525,6 +525,19 @@ import CoreVideo
                             current:lifted ? barrel.id : bow.id,amount:lifted ? 10 : 8,stillWanted:wanted,fresh:fresh)
         }
         tracker.start(slot:1,card:barrel,amount:10,at:now)
+        for delay in [0.2, 0.6] {
+            let action = tracker.observe(at:now.addingTimeInterval(delay),raised:nil,boundary:false,
+                current:barrel.id,amount:10,stillWanted:true,fresh:true)
+            precondition(action == (delay < 0.5 ? .wait : .reassess))
+        }
+        tracker.start(slot:1,card:barrel,amount:10,at:now)
+        precondition(stepPlay(0.2,false) == .wait)
+        precondition(stepPlay(0.4,false) == .release)
+        precondition(stepPlay(0.6,true) == .wait)
+        precondition(stepPlay(0.8,true) == .place)
+        precondition(stepPlay(0.9,true) == .wait)
+        precondition(stepPlay(1.0,false,false) == .confirmed)
+        tracker.start(slot:1,card:barrel,amount:10,at:now)
         precondition(stepPlay(1.1,true,true,false) == .wait)
         precondition(stepPlay(1.1,true) == .place)
         precondition(stepPlay(1.1,true) == .wait)
@@ -761,6 +774,12 @@ import CoreVideo
             let hand = PracticeReading(features:[],hand:[spell,monk,rocket,pump],elixir:7,tip:nil)
             let shot = deck.cue(hand,lanes:w.danger,threat:PushPlan.witch,plan:w)
             precondition(shot.name == "Rocket" && (shot.x < 0.5) == (side == 1))
+            var isolated = w
+            isolated.far = 0
+            let exact = PracticeReading(features:[],hand:[spell,monk,rocket,pump],elixir:6,tip:nil)
+            precondition(deck.cue(exact,lanes:isolated.danger,threat:PushPlan.witch,plan:isolated) == shot)
+            isolated.far = 3-side
+            precondition(deck.cue(exact,lanes:isolated.danger,threat:PushPlan.witch,plan:isolated).name != "Rocket")
             precondition(w.witchWindow(0,moved:0,at:now.addingTimeInterval(0.3)) == side)
             precondition(w.witchWindow(0,moved:0,at:now.addingTimeInterval(0.5)) == 0)
             w.observe(side,kinds:kinds,at:now.addingTimeInterval(0.6))
