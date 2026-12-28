@@ -60,7 +60,7 @@ extension PracticeDeck {
         }
         let witchOnly = plan.clearWitchShot && lanes & ~plan.danger & (3-plan.rocketLane) == 0 && plan.towers.rocketFinish == 0
         if plan.solo && (!defense || witchOnly),
-           plan.passive == 0 || plan.towers.rocketFinish != 0, !plan.towers.kingAtRisk,
+           defense || plan.passive == 0 || plan.towers.rocketFinish != 0, !plan.towers.kingAtRisk,
            let slot = reading.hand.firstIndex(where:{ $0?.name.lowercased() == "rocket" }),
            let card = reading.hand[slot], reading.elixir >= card.cost {
             let finish = plan.towers.rocketFinish
