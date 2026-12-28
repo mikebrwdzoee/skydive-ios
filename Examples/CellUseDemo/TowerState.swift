@@ -13,6 +13,7 @@ struct TowerState {
     private var kings = [-1,-1]
     private var lastKings = [-1,-1]
     private(set) var kingActive = false
+    private(set) var kingSwarm = 0
     var kingAtRisk:Bool { kings[0] >= 0 && kings[0] <= 30 }
     var rocketFinish:Int {
         guard !duo else { return 0 }
@@ -24,12 +25,21 @@ struct TowerState {
         (1...2).contains(lane) && !down[lane+1] && hits[lane+1] >= 2
     }
     mutating func update(_ screen:PreparedScreen, code:Int32, time:Date) {
-        guard (0..<4).contains(code), time.timeIntervalSince(last) >= 0.14 else { return }
+        kingSwarm = 0
+        guard (0..<4).contains(code) else { return }
+        let refresh = time.timeIntervalSince(last) >= 0.14
+        guard refresh || (kingActive && code < 2) else { return }
         let p = screen.buffer
         guard CVPixelBufferGetPixelFormatType(p) == kCVPixelFormatType_32BGRA,
               CVPixelBufferLockBaseAddress(p,.readOnly) == kCVReturnSuccess else { return }
         defer { CVPixelBufferUnlockBaseAddress(p,.readOnly) }
         guard let base = CVPixelBufferGetBaseAddress(p)?.assumingMemoryBound(to:UInt8.self) else { return }
+        // Check the current frame, even between the slower HP readings.
+        if code < 2 && kingActive {
+            kingSwarm = Int(royale_king_swarm(base,Int32(CVPixelBufferGetWidth(p)),
+                Int32(CVPixelBufferGetHeight(p)),Int32(CVPixelBufferGetBytesPerRow(p))))
+        }
+        guard refresh else { return }
         duo = code >= 2
         for i in 0..<2 {
             let value = duo ? -1 : Int(royale_king(base,Int32(CVPixelBufferGetWidth(p)),Int32(CVPixelBufferGetHeight(p)),
@@ -117,3 +127,4 @@ struct TowerState {
         return lost.isEmpty ? "" : " · Likely down: " + lost.joined(separator:", ")
     }
 }
+

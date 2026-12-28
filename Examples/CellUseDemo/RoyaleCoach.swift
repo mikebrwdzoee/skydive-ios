@@ -343,7 +343,7 @@ struct RoyaleCoach {
             motionStamp = .distantPast
             plan.barrelSide = 0
         }
-        visibleLanes |= plan.towerRoll
+        visibleLanes |= plan.towerRoll | plan.towers.kingSwarm
         plan.evolved = reading.evolved
         plan.meter(reading.elixir,at:lastFrame)
         plan.track(details,at:lastFrame)
@@ -386,7 +386,7 @@ struct RoyaleCoach {
         if side > 0 { threat = plan.types[side-1] }
         let target = deck.cue(reading,lanes:lanes,threat:threat,anticipated:(-contact.timeIntervalSinceNow < 12 ? anticipated : 0),plan:plan)
         if layout == 0 || layout == 2 || selectedSlot != nil {
-            let intercept = plan.towerRoll != 0 && (target.location == "Goblin Barrel pull" || target.location.hasSuffix("tower roll"))
+            let intercept = target.answersBarrel(plan.towerRoll)
             let rush = threat == 5 && plan.trackedHog & side != 0
             if target == previousCue || intercept || rush { cue = target }
             previousCue = target

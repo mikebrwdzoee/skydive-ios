@@ -4,7 +4,7 @@ import CoreVideo
 // Compiled with the production Swift sources on macOS, without any account or device.
 @main enum PracticeChecks {
     // Percent fills in order friendly left/right, enemy left/right. Negative means occluded.
-    static func arena(_ hp: [Int], duo: Bool = false) -> PreparedScreen {
+    static func arena(_ hp: [Int], duo: Bool = false, kingSide:Int = 0) -> PreparedScreen {
         var buffer: CVPixelBuffer?
         precondition(CVPixelBufferCreate(nil,709,1536,kCVPixelFormatType_32BGRA,nil,&buffer) == kCVReturnSuccess)
         let pixel = buffer!
@@ -27,6 +27,29 @@ import CoreVideo
                     bytes[p+1] = g
                     bytes[p+2] = r
                     bytes[p+3] = 255
+                }
+            }
+        }
+        if kingSide != 0 {
+            for y in 1160...1166 {
+                for x in 280..<426 {
+                    let p = y*stride+x*4
+                    bytes[p] = x < 313 ? 30 : 250
+                    bytes[p+1] = 190
+                    bytes[p+2] = x < 313 ? 240 : 40
+                }
+            }
+            for n in 0..<4 {
+                let cx = (kingSide == 1 ? 258 : 418) + 32*(n%2)
+                let cy = 1040 + 32*(n/2)
+                for dy in -10...10 {
+                    for dx in -10...10 {
+                        let white = abs(dy) <= 6 && (2...6).contains(abs(dx))
+                        let p = (cy+dy)*stride+(cx+dx)*4
+                        bytes[p] = white ? 255 : 62
+                        bytes[p+1] = white ? 255 : 20
+                        bytes[p+2] = white ? 255 : 143
+                    }
                 }
             }
         }
@@ -265,6 +288,27 @@ import CoreVideo
         for side in 1...2 {
             var state = PushPlan()
             state.solo = true
+            let crowded = arena([-1,-1,100,100],kingSide:side)
+            state.towers.update(crowded,code:0,time:now.addingTimeInterval(-0.4))
+            precondition(state.towers.kingSwarm == 0)
+            state.towers.update(crowded,code:0,time:now.addingTimeInterval(-0.2))
+            state.towers.update(crowded,code:0,time:now)
+            state.observe(3-side,kinds:[0,0],at:now)
+            precondition(state.towers.kingSwarm == side && state.defenseSide(3) == side)
+            for amount in [2,3,5] {
+                let hand:[PracticeCard?] = [cards[7],cards[4],cards[2],cards[6]]
+                let read = PracticeReading(features:[],hand:hand,elixir:amount,tip:nil)
+                let reply = deck.cue(read,lanes:state.danger,plan:state)
+                if amount == 2 { precondition(reply == .waiting) }
+                else {
+                    precondition(reply.name == "Tornado" && (reply.x < 0.5) == (side == 1))
+                    precondition(reply.y == 982.0/1536 && !reply.answersBarrel(side))
+                }
+            }
+            state.towers.update(arena([-1,-1,100,100]),code:0,time:now.addingTimeInterval(0.05))
+            precondition(state.towers.kingSwarm == 0)
+            state = PushPlan()
+            state.solo = true
             state.badgeCounts[side-1] = 1
             var kinds: [Int32] = [0,0]
             kinds[side-1] = PushPlan.iceGolem
@@ -374,6 +418,16 @@ import CoreVideo
             plan.impact = Date().addingTimeInterval(0.25)
             let catchBarrel = choice([spell,melee])
             precondition(catchBarrel.slot == 1 && catchBarrel.y > 0.66 && (catchBarrel.x < 0.5) == (side == 1))
+            precondition(catchBarrel.answersBarrel(side) && !catchBarrel.answersBarrel(3-side))
+            precondition(!pull.answersBarrel(side) && !catchBarrel.answersBarrel(0))
+            var pending = PlayTracker()
+            pending.start(slot:1,card:melee,amount:10,at:now)
+            for step in 1...2 {
+                let result = pending.observe(at:now.addingTimeInterval(Double(step)*0.2),
+                    raised:1,boundary:true,current:melee.id,amount:10,stillWanted:false,
+                    fresh:true,replacementReady:catchBarrel.answersBarrel(side))
+                precondition(result == (step == 1 ? .wait : .release))
+            }
             plan.landingX += 9
             precondition(choice([spell]).slot == 0)
         }
@@ -987,6 +1041,7 @@ import CoreVideo
             plan.barrelSide = opposite
             plan.impact = Date().addingTimeInterval(0.25)
             let roll = choice([tank,spell,barrel,electro])
+            precondition(roll.answersBarrel(opposite) && !roll.answersBarrel(3-opposite))
             precondition(roll.slot == 3 && (roll.x < 0.5) == (opposite == 1) && roll.y > 0.68)
             plan.landingX = opposite == 1 ? 13 : 83
             plan.landingY = 144

@@ -194,14 +194,13 @@ import DeviceHubMedia
             (0.1...0.9).contains(target.x) &&
             (pressure || rocket || (name != "rocket" && (0.48...0.74).contains(target.y) &&
                         (spell ? coach.visibleLanes & lane != 0 : boundary)))
-        let towerRoll = coach.plan.towerRoll == lane &&
-            ((name == "barbarian barrel" && target.location.hasSuffix("tower roll")) ||
-             (name == "tornado" && target.location == "Goblin Barrel pull"))
+        let towerRoll = target.answersBarrel(coach.plan.towerRoll)
         if wanted && towerRoll && coach.plan.impact.timeIntervalSinceNow > (name == "tornado" ? 0.10 : 0.38) {
             diagnostic = "Barrel ready · waiting for landing"
             return nil
         }
-        let staging = name == "tornado" && !towerRoll && coach.plan.preparingPull & lane != 0
+        let staging = name == "tornado" && !towerRoll && coach.plan.towers.kingSwarm == 0 &&
+            coach.plan.preparingPull & lane != 0
         let replacement = target.slot - 1
         let newDefense = coach.plan.danger & lane != 0 &&
             (coach.plan.close & lane != 0 || coach.plan.trackedHog & lane != 0)

@@ -447,6 +447,11 @@ struct PushPlan {
                 }
             }
         }
+        if solo {
+            danger |= towers.kingSwarm
+            deep |= towers.kingSwarm
+            close |= towers.kingSwarm
+        }
         if danger != 0 || passive != 0 || far != 0 { clearSince = nil }
         else if clearSince == nil { clearSince = time }
     }
@@ -460,6 +465,7 @@ struct PushPlan {
     var counter:Bool { defenseUntil > Date() }
     // When both lanes are under pressure cover the second lane before stacking.
     func defenseSide(_ mask:Int) -> Int {
+        if solo && towers.kingSwarm != 0 { return towers.kingSwarm }
         if lane != 0 { return lane }
         if mask == 3 {
             let now = Date()

@@ -260,6 +260,46 @@ static bool rails(const uint8_t *q,int s,int d) {
     return top>=6 && bottom>=6 && ink>=12 && edges>=2;
 }
 
+// The small downward-pointing level tags have a red base and light
+// digits, even when the top is obscured by the next unit in the stack.
+static bool stacked(const uint8_t *p,int stride,int d) {
+    int stroke=0,left=0,right=0,base=0;
+    for(int j=-3;j<=3;j++) stroke+=numeral(p+j*d*stride);
+    if(stroke<5) return false;
+    for(int j=-3;j<=6;j++) for(int i=-6;i<=6;i++) {
+        const uint8_t *q=p+j*d*stride+i*d*4;
+        if(q[2]<78 || q[2]>210 || q[1]>105 || q[2]<q[1]+56 || q[2]<q[0]+35) continue;
+        if(j>=3 && abs(i)<=4) base++;
+        if(j<=2 && i<=-2) left++;
+        if(j<=2 && i>=2) right++;
+    }
+    return left>=4 && right>=4 && base>=8;
+}
+// Stacked enemies at the King can extend below the normal lane scan.
+// Count distinct level labels in a small box on each flank.
+
+int royale_king_swarm(const uint8_t *p,int w,int h,int s) {
+    if(!valid(p,w,h,s)) return 0;
+    int d=(w+177)/355;
+    if(d<1) d=1;
+    int bx[2][4],by[2][4],count[2]={0};
+    for(int y=h*61/100; y<h*73/100; y++) {
+        const uint8_t *row=p+y*s;
+        for(int x=w/3; x<2*w/3; x++) {
+            const uint8_t *q=row+x*4;
+            if(!numeral(q)) continue;
+            int side=x<w/2 ? 0 : 1;
+            int i=0;
+            while(i<count[side] && (abs(x-bx[side][i])>12*d || abs(y-by[side][i])>9*d)) i++;
+            if(i<count[side] || !stacked(q,s,d)) continue;
+            bx[side][i]=x;
+            by[side][i]=y;
+            if(++count[side]==4) return 1<<side;
+        }
+    }
+    return 0;
+}
+
 static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t *bank,int count,uint8_t *matches,
                     const Exposure *refs,const uint8_t *families,int32_t *rider) {
     int scores[ROYALE_MAX_RIVALS];
@@ -294,7 +334,9 @@ static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t
     // Keep the strict score at towers and for every spell-value target.
     int laneUnit=family>=ROYALE_RIDER && family<=ROYALE_MUSKETEER &&
                  py>=260 && py<=565 && edgeX>=70 && edgeX<=330;
-    if(scores[best]>=(laneUnit ? 21 : 15)*ROYALE_FEATURE_COUNT) return -1;
+    // A loose Musketeer match also accepted Archer Queen and Sparky.
+    int limit=laneUnit ? (family==ROYALE_MUSKETEER ? 17 : 21) : 15;
+    if(scores[best]>=limit*ROYALE_FEATURE_COUNT) return -1;
     if(rider && family==ROYALE_RIDER && laneUnit) {
         int i=x<w/2 ? 0 : 1;
         if(py>rider[i]) { rider[i]=py; rider[i+2]=px; }

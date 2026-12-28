@@ -3,9 +3,34 @@ import Foundation
 import ActivityKit
 #endif
 
+extension ArenaCue {
+    // The answer may be in a different slot from the lifted portrait.
+    func answersBarrel(_ side:Int) -> Bool {
+        guard side == (x < 0.5 ? 1 : 2) else { return false }
+        switch PushPlan.baseName(name) {
+        case "barbarian barrel": return location.hasSuffix("tower roll")
+        case "tornado": return location == "Goblin Barrel pull"
+        default: return false
+        }
+    }
+}
+
 extension PracticeDeck {
     func cue(_ reading:PracticeReading, lanes:Int, threat:Int32 = 0, anticipated:Int32 = 0, plan:PushPlan = PushPlan()) -> ArenaCue {
         guard reading.elixir >= 0 else { return .waiting }
+        // The normal lane scan stops short of the King. Against a real
+        // cluster, pull away from its flank, even with another push at the bridge.
+        if plan.solo && plan.towers.kingSwarm != 0 {
+            let side = plan.towers.kingSwarm
+            for name in ["tornado","arrows","zap","giant snowball","valkyrie","baby dragon","electro dragon","archers"] {
+                guard let i = reading.hand.firstIndex(where:{ PushPlan.baseName($0?.name ?? "") == name }),
+                      let card = reading.hand[i], card.cost <= reading.elixir else { continue }
+                if plan.covered[side-1] > Date() && name != "tornado" { return .waiting }
+                return ArenaCue(slot:i+1,name:card.name,x:(side == 1 ? 238.0 : 471.0)/709,
+                                y:982.0/1536,location:"Clear King flank")
+            }
+            return .waiting
+        }
         let roll = plan.towerRoll
         if roll != 0, let slot = reading.hand.firstIndex(where: { $0?.name.lowercased() == "barbarian barrel" }),
            let card = reading.hand[slot] {

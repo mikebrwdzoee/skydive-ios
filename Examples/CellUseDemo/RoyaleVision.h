@@ -28,6 +28,8 @@ int royale_solo_hud(const uint8_t *p,int w,int h,int s,const uint8_t *anchors,in
 // threat: unknown, air, heavy, swarm, single target.
 int royale_priority(int cost,int role,int kind,int elixir,int reserve,int focus,int defending,int threat,int anticipated);
 // 0...100 estimated remaining bar, -1 when the tower HUD is missing.
+// Four or more distinct enemy level tags next to the King. 0 none, 1 left, 2 right.
+int royale_king_swarm(const uint8_t *p,int w,int h,int s);
 // Visible King bar percentage or -1 when hidden, inactive or ambiguous.
 int royale_king(const uint8_t *p,int w,int h,int stride,int enemy);
 int royale_health(const uint8_t *p,int w,int h,int s,int index,int duo);

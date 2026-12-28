@@ -106,6 +106,23 @@ static void level(int x,int y){
   q[0]=white?255:62; q[1]=white?255:20; q[2]=white?255:143;
  }
 }
+static void check_king_swarm(void){
+ const uint8_t *p=&img[0][0][0];
+ assert(royale_king_swarm(NULL,W,H,W*4)==0);
+ for(int i=0;i<2;i++){
+  memset(img,0,sizeof img);
+  int x=i?426:294;
+  for(int n=0;n<4;n++){
+   level(x+(n%2)*31,1068+(n/2)*32);
+   assert(royale_king_swarm(p,W,H,W*4)==(n==3?1+i:0));
+  }
+ }
+ memset(img,0,sizeof img);
+ for(int i=0;i<4;i++)level(120,750+32*i);
+ assert(!royale_king_swarm(p,W,H,W*4));
+ memset(img,0,sizeof img);
+ puts("PASS: King flank swarm, distinct tags, lone troops and bridge exclusions");
+}
 static void test_deck(void) {
  uint8_t bank[8*288];
  int32_t slots[8];
@@ -281,6 +298,7 @@ static void check_rider(void){
  puts("PASS: both rider paths, separate lead badge, same-card variants and cross-card ambiguity");
 }
 int main(){
+ check_king_swarm();
  check_rider();
  check_bridge();
  flight();
