@@ -77,7 +77,11 @@ private actor ScreenReader {
     private(set) var towerRead = ""
     private(set) var lastHand = ""
     private(set) var reserveRead = -1
+    private var lastIsland = Date.distantPast
     private func updateIsland(_ coach:RoyaleCoach) {
+        // Keep the Live Activity off the per-frame path.
+        if -lastIsland.timeIntervalSinceNow < 0.25 { return }
+        lastIsland = Date()
         let fresh = -coach.lastFrame.timeIntervalSinceNow <= 2.0
         let visible = fresh && (0..<4).contains(coach.layout)
         let active = taps.armed && visible
@@ -86,7 +90,7 @@ private actor ScreenReader {
         let reading = visible ? coach.cachedRead : nil
         let hand = (reading?.labels ?? "") + (visible ? " → " + (coach.plan.nextCard ?? "?") : "")
         let report = BattleReport(elixir:reading?.elixir ?? -1, hand:hand,
-            status:String((visible ? coach.plan.towers.report + " · " + message : message).prefix(78)), played:confirmedCount,
+            status:String((visible ? message + " · " + coach.plan.towers.report : message).prefix(78)), played:confirmedCount,
             last:lastPlays.last ?? "", lane:visible ? coach.plan.danger : 0)
         island.show(active ? coach.cue : .waiting,report:report)
     }
@@ -302,6 +306,9 @@ private actor ScreenReader {
                 let speech = AVSpeechUtterance(string:reply)
                 speech.voice = AVSpeechSynthesisVoice(language:"en-US")
                 speaker.speak(speech)
+                // Spoken responses must not suspend an active match for
+                // the duration of an utterance plus the post-speech delay.
+                if coaching && (match.phase == .live || taps.armed) { continue }
                 repeat {
                     try await Task.sleep(for:.milliseconds(coaching ? 400 : 200))
                     if coaching && model.backgrounded {
@@ -348,7 +355,8 @@ private actor ScreenReader {
             if heard.isEmpty { return false }
             if match.phase == .idle && !taps.armed { return true }
             let words = Self.normalize(heard)
-            return ["stop","cancel","pause","manual","off"].contains { words.contains($0) }
+            let tokens = words.split(separator:" ")
+            return tokens.contains { ["stop","cancel","pause","manual","off"].contains(String($0)) }
         }
         var nextScan = Date()
         for await _ in signals {
@@ -462,9 +470,9 @@ private actor ScreenReader {
                 }
                 snapshot = coach.summary
                 plays = coach.history
-                // Never leave the frame loop to narrate. Keep automatic
-                // speech to fixed phrases that cannot issue voice commands.
-                if heard.isEmpty && !speaker.isSpeaking && Date() >= nextTip &&
+                // During automatic play use the Live Activity only. The mic
+                // can otherwise transcribe our own tips as new commands.
+                if !taps.armed && heard.isEmpty && !speaker.isSpeaking && Date() >= nextTip &&
                     (coach.layout == 0 || coach.layout == 2) {
                     let lane = coach.plan.danger
                     let phrase: String

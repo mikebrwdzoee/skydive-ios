@@ -69,7 +69,8 @@ extension PracticeDeck {
                     (name == "spirit empress" && unit.cost >= 6)
             }
         }
-        if plan.solo && !defense && !plan.towers.kingAtRisk,
+        let witchOnly = plan.clearWitchShot && lanes & (3-plan.rocketLane) == 0 && plan.towers.rocketFinish == 0
+        if plan.solo && (!defense || witchOnly) && !plan.towers.kingAtRisk,
            let slot = reading.hand.firstIndex(where:{ $0?.name.lowercased() == "rocket" }),
            let card = reading.hand[slot], reading.elixir >= card.cost {
             let finish = plan.towers.rocketFinish
@@ -87,7 +88,7 @@ extension PracticeDeck {
             let value = PushPlan.rocketValue(plan.towerTarget)
             let pump = finish == 0 ? plan.rearPump : nil
             let protected = plan.expectBait || plan.expectSiege || plan.towers.exposed != 0
-            let reserve = clearPath ? 0 : (protected ? 3 : (witch || value >= 5 ? 2 : 3))
+            let reserve = clearPath ? 0 : (protected ? 3 : (witch && witchOnly ? 1 : (value >= 5 ? 2 : 3)))
             if finish != 0 || (!plan.towers.critical && plan.towerRoll == 0 &&
                 reading.elixir >= card.cost+reserve && plan.towers.visibleEnemy(lane) &&
                 otherClear && (!plan.expectAir || airCover(after:card))) {
@@ -167,6 +168,18 @@ extension PracticeDeck {
             if plan.deep & side == 0 { return .waiting }
         }
         if defense && plan.covered[side-1] > Date() { return .waiting }
+        // A moving pair can lose both health bars under the deployment
+        // overlay. Require sustained travel before covering the lane.
+        if plan.solo && defense && threat == 0 && plan.stalledAtTen &&
+            plan.close & side != 0 && plan.crossingPair & side != 0 && roll == 0 {
+            for name in ["archers","electro dragon","monk","lumberjack"] {
+                guard let slot = cards.firstIndex(where:{ $0?.name.lowercased() == name }),
+                      let card = cards[slot], reading.elixir >= card.cost else { continue }
+                let ranged = name == "archers" || name == "electro dragon"
+                return ArenaCue(slot:slot+1,name:card.name,x:(side == 1 ? 250.0 : 459.0)/709,
+                                y:(ranged ? 948.0 : 826.0)/1536,location:"Cover crossing pair")
+            }
+        }
         if hog && plan.trackedHog & side != 0 && roll == 0 {
             // A building-targeting runner needs early ground damage.
             // A flying stun alone lets it walk straight to the tower.

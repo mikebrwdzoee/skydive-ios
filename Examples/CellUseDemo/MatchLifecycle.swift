@@ -102,6 +102,20 @@ struct PlayTracker {
     // The red placement overlay can hide a health bar for one scan. Keep a
     // confirmed troop choice briefly, but never reuse spell or building aim.
     func placement(_ live:ArenaCue, at time:Date, plan:PushPlan, amount:Int) -> ArenaCue {
+        // Recompute an Archers defense from the current lane, even after
+        // a missed cancel. Never resurrect an old aim or reuse a spell.
+        if live == .waiting, placements == 0, selection.name.lowercased() == "archers",
+           selection.slot == slot+1, amount == 10, plan.solo, plan.lane == 0,
+           plan.towerRoll == 0, plan.passive == 0, (1...2).contains(plan.danger),
+           time.timeIntervalSince(sent) >= 0.45 {
+            let side = plan.danger, i = side-1
+            if plan.types[i] == 0 && plan.covered[i] <= time &&
+                (plan.badgeCounts[i] >= 4 || plan.health[i] > 24 ||
+                 (plan.badgeCounts[i] >= 2 && plan.close & side != 0 && plan.stalledAtTen)) {
+                return ArenaCue(slot:slot+1,name:selection.name,x:(side == 1 ? 261.0 : 448.0)/709,
+                                y:1020.0/1536,location:"Archers lane cover")
+            }
+        }
         guard live == .waiting, !released, placements == 0,
               (0...1.25).contains(time.timeIntervalSince(sent)),
               selection.slot == slot+1, amount >= before, amount >= cost,
@@ -153,7 +167,7 @@ struct PlayTracker {
             if released {
                 // A failed deselection must not freeze a new defense. This
                 // path switches slots only, never repeats the cancel tap.
-                if replacementReady && !stillWanted && selected >= 2 && elapsed >= 0.35 && amount >= before {
+                if replacementReady && !stillWanted && selected >= 2 && elapsed >= 0.35 && (placements == 0 || amount >= before) {
                     return .replace
                 }
                 // A missed cancellation may leave a card lifted. Resume only

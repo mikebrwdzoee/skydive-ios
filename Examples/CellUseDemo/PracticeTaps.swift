@@ -98,7 +98,11 @@ import DeviceHubMedia
             model.latestFrame?.metadata.orientation == .portrait &&
             (0...0.35).contains(-stamp.timeIntervalSinceNow)
         }
-        guard stamp > processed, valid() else { return nil }
+        guard stamp > processed else { return nil }
+        guard valid() else {
+            diagnostic = "Scan expired · " + String(Int(-stamp.timeIntervalSinceNow * 1000)) + " ms"
+            return nil
+        }
         processed = stamp
         let code = coach.layout
         guard (0..<4).contains(code), profile < 0 || profile == Int(code)/2 else {
@@ -182,7 +186,7 @@ import DeviceHubMedia
             coach.plan.permitsTowerPressure(name,x:target.x,y:target.y)
         // Validate the live aim independently of the selected portrait.
         let towerRocket = name == "rocket" && coach.plan.solo && target.location.hasPrefix("Rocket ") &&
-            (0.15...0.28).contains(target.y) && coach.plan.danger == 0 &&
+            (0.15...0.28).contains(target.y) && (coach.plan.danger == 0 || (target.location == "Rocket tower and support" && coach.plan.clearWitchShot)) &&
             (target.location == "Rocket low tower" ?
                 coach.plan.towers.rocketFinish == (target.y < 0.2 ? 3 : lane) :
                 coach.plan.rocketLane == lane)
@@ -204,9 +208,11 @@ import DeviceHubMedia
         let replacement = target.slot - 1
         let newDefense = coach.plan.danger & lane != 0 &&
             (coach.plan.close & lane != 0 || coach.plan.trackedHog & lane != 0)
+        let cappedCover = coach.plan.stalledAtTen && read.elixir == 10 &&
+            ["archers","lumberjack","monk","electro dragon"].contains(PushPlan.baseName(target.name))
         let switchReady = raised == slot && replacement != slot && calibrated(replacement) &&
             read.playable(replacement) && read.hand[replacement]?.name == target.name &&
-            target == coach.cue && (newDefense || towerRoll) &&
+            target == coach.cue && (newDefense || towerRoll || cappedCover) &&
             (0.48...0.74).contains(target.y) && (0.1...0.9).contains(target.x)
         let action = tracker.observe(at:stamp,raised:raised,boundary:boundary,current:current?.id,
                                      amount:read.elixir,stillWanted:wanted,fresh:valid(),

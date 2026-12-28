@@ -33,6 +33,10 @@ struct PushPlan {
     var health = [-1,-1]
     var rushing = 0
     private var heights = [0,0]
+    private var pairY = [0,0]
+    private var pairAt = [Date.distantPast,Date.distantPast]
+    private var pairUntil = [Date.distantPast,Date.distantPast]
+    private(set) var crossingPair = 0
     private var observation = Date.distantPast
     private(set) var advancing = 0
     private var lastHealthy = [Date.distantPast,Date.distantPast]
@@ -47,8 +51,22 @@ struct PushPlan {
         let dt = time.timeIntervalSince(observation)
         rushing = 0
         advancing = 0
+        crossingPair = 0
         for i in 0..<2 {
             let y = Int(details[i])
+            let spanPair = time.timeIntervalSince(pairAt[i])
+            let distance = y-pairY[i]
+            if badgeCounts[i] < 2 || y < 330 || dt > 0.6 || distance < -10 {
+                pairAt[i] = time
+                pairY[i] = y
+                pairUntil[i] = .distantPast
+            } else {
+                if spanPair >= 0.55 && spanPair < 1.3 && (12...60).contains(distance) && pairY[i] >= 330 {
+                    pairUntil[i] = time.addingTimeInterval(0.7)
+                }
+                if spanPair >= 0.85 { pairAt[i] = time; pairY[i] = y }
+                if time < pairUntil[i] { crossingPair |= 1 << i }
+            }
             // Slow troops missed the sprint threshold. Track two health bars
             // advancing together in one lane independently of charge speed.
             if y >= 350 && details[i+2] > 24 {
@@ -157,6 +175,32 @@ struct PushPlan {
                 preparingPull |= bit
             }
         }
+    }
+    // Two sightings in a single lane, with a short allowance for a
+    // skeleton obscuring the Witch while the Rocket portrait is lifted.
+    private var witchMark = [Date.distantPast,Date.distantPast]
+    private var lockedWitch = 0
+    mutating func witchWindow(_ mask:Int, moved:Int, at time:Date) -> Int {
+        for i in 0..<2 {
+            let bit = 1 << i
+            let age = time.timeIntervalSince(witchMark[i])
+            if age < 0 || age > 0.32 { lockedWitch &= ~bit }
+            if mask & bit != 0 {
+                if age > 0 && age <= 0.48 { lockedWitch |= bit }
+                witchMark[i] = time
+            } else if moved & bit != 0 {
+                witchMark[i] = .distantPast
+                lockedWitch &= ~bit
+            }
+        }
+        return lockedWitch
+    }
+    var clearWitchShot:Bool {
+        guard solo, witchAtTower, (1...2).contains(rocketLane), lane == 0,
+              towerRoll == 0, close == 0, deep == 0, trackedHog == 0,
+              danger & (3-rocketLane) == 0, rushing == 0 else { return false }
+        // Her spawned Skeletons can register before they reach the bridge.
+        return heights[rocketLane-1] < 355 && !mixed[rocketLane-1]
     }
     var rocketLane = 0
     var witchAtTower = false

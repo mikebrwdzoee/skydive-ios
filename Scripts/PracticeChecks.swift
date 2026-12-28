@@ -698,6 +698,45 @@ import CoreVideo
         plan.towers.update(field,code:0,time:now)
         plan.rocketLane = 2
         plan.far = 2
+        // Replay 02-25-22 at 25.3 s and 01-47-01 at 96.9 s.
+        for side in 1...2 {
+            var w = plan
+            let t = now.addingTimeInterval(0.1)
+            precondition(w.witchWindow(side,moved:side,at:now) == 0)
+            precondition(w.witchWindow(side,moved:side,at:t) == side)
+            w.rocketLane = side
+            w.towerTarget = "Witch"
+            w.witchAtTower = true
+            w.track(side == 1 ? [349,0,-1,-1] : [0,349,-1,-1],at:t)
+            let kinds:[Int32] = side == 1 ? [PushPlan.witch,0] : [0,PushPlan.witch]
+            w.observe((side << 10) | (side << 16),kinds:kinds,at:t)
+            let hand = PracticeReading(features:[],hand:[spell,monk,rocket,pump],elixir:7,tip:nil)
+            let shot = deck.cue(hand,lanes:w.danger,threat:PushPlan.witch,plan:w)
+            precondition(shot.name == "Rocket" && (shot.x < 0.5) == (side == 1))
+            precondition(w.witchWindow(0,moved:0,at:now.addingTimeInterval(0.3)) == side)
+            precondition(w.witchWindow(0,moved:0,at:now.addingTimeInterval(0.5)) == 0)
+            w.observe(side,kinds:kinds,at:now.addingTimeInterval(0.6))
+            precondition(deck.cue(hand,lanes:w.danger,threat:PushPlan.witch,plan:w).name != "Rocket")
+            var stuck = PlayTracker()
+            stuck.start(slot:1,card:bow,amount:10,at:now,cue:leftArchers)
+            var pair = PushPlan()
+            pair.solo = true
+            pair.badgeCounts[side-1] = 2
+            for tick in 0...12 {
+                let time = now.addingTimeInterval(Double(tick)*0.2)
+                let y = Int32(340+tick*5)
+                pair.meter(10,at:time)
+                pair.track(side == 1 ? [y,0,-1,-1] : [0,y,-1,-1],at:time)
+                pair.observe(side | (side << 16),kinds:[0,0],at:time)
+            }
+            let cross = PracticeReading(features:[],hand:[electro,melee,monk,spell],elixir:10,tip:nil)
+            precondition(deck.cue(cross,lanes:side,plan:pair).name == "Electro Dragon")
+            let resumed = stuck.placement(.waiting,at:now.addingTimeInterval(3),plan:pair,amount:10)
+            precondition(resumed.name == "Archers" && (resumed.x < 0.5) == (side == 1))
+            pair.types[side-1] = PushPlan.skeletons
+            precondition(stuck.placement(.waiting,at:now.addingTimeInterval(4),plan:pair,amount:10) == .waiting)
+        }
+        print("PASS: Witch overlap, bridge veto, crossing pair and lifted Archers recovery")
         let splash = choice([rocket,spell])
         precondition(splash.slot == 1 && splash.y < 0.28 && splash.x > 0.5)
         plan.far = 3

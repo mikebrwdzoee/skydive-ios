@@ -316,10 +316,10 @@ static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t
     // Two similar poses of the same troop used to veto each other.
     // Retain the best score in the first slot for stable frame-to-frame IDs.
     if(families) {
-        int first[ROYALE_MUSKETEER+1]={0};
+        int first[ROYALE_WITCH+1]={0};
         for(int k=0;k<count;k++) {
             int id=families[k];
-            if(!id || id>ROYALE_MUSKETEER) continue;
+            if(!id || id>ROYALE_WITCH) continue;
             if(!first[id]) { first[id]=k+1; continue; }
             int i=first[id]-1;
             if(scores[k]<scores[i]) scores[i]=scores[k];
@@ -331,11 +331,13 @@ static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t
     int family=families ? families[best] : 0;
     int py=y*1000/h, px=x*1000/w, edgeX=px<500 ? px : 1000-px;
     // The broader threshold applies only to mobile units in a lane.
-    // Keep the strict score at towers and for every spell-value target.
+    // Require a narrow inner tower corridor for the additional Witch poses.
     int laneUnit=family>=ROYALE_RIDER && family<=ROYALE_MUSKETEER &&
                  py>=260 && py<=565 && edgeX>=70 && edgeX<=330;
     // A loose Musketeer match also accepted Archer Queen and Sparky.
     int limit=laneUnit ? (family==ROYALE_MUSKETEER ? 17 : 21) : 15;
+    int witchWindow=family==ROYALE_WITCH && abs(edgeX*709/1000-205)<=24 && abs(py*1536/1000-327)<=46;
+    if(witchWindow) limit=19;
     if(scores[best]>=limit*ROYALE_FEATURE_COUNT) return -1;
     if(rider && family==ROYALE_RIDER && laneUnit) {
         int i=x<w/2 ? 0 : 1;
@@ -348,7 +350,8 @@ static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t
         int edge=x<w/2 ? x : w-x;
         if(edge>=w*10/100 && edge<=w*34/100 && y*1000/h>=565 && y*1000/h<=665)
             matches[best]|=lane<<2;
-        if((abs(edge*709/w-151)<=32 && abs(y*1536/h-377)<=23) ||
+        if((family==ROYALE_WITCH && abs(edge*709/w-205)<=23 && abs(y*1536/h-327)<=44) ||
+           (abs(edge*709/w-151)<=32 && abs(y*1536/h-377)<=23) ||
            (abs(edge*709/w-209)<=18 && abs(y*1536/h-321)<=30))
             matches[best]|=lane<<4;
         if(edge>=w*12/100 && edge<=w*32/100 && y>=h*48/100 && y<=h*565/1000)

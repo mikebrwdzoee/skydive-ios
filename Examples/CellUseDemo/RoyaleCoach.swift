@@ -52,7 +52,23 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
         else { return nil }
         return hand.contains(where:{ $0?.name == next }) ? nil : next
     }
-    static func inspect(_ screen:PreparedScreen, samples:[Self], center:CGPoint? = nil) -> (Int,[UInt8],[Int32],[Int32],[UInt8],Int,[Int32]) {
+    struct Bank {
+        let pixels:[UInt8]
+        let families:[UInt8]
+        init(_ samples:[RivalSample]) {
+            pixels = samples.flatMap(\.feature)
+            families = samples.map { sample -> UInt8 in
+                switch PushPlan.baseName(sample.name) {
+                case "hog rider","hog","hogrider": return UInt8(ROYALE_RIDER)
+                case "ice golem": return UInt8(ROYALE_ICE_GOLEM)
+                case "musketeer": return UInt8(ROYALE_MUSKETEER)
+                case "witch": return UInt8(ROYALE_WITCH)
+                default: return 0
+                }
+            }
+        }
+    }
+    static func inspect(_ screen:PreparedScreen, samples:[Self], center:CGPoint? = nil, cached:Bank? = nil) -> (Int,[UInt8],[Int32],[Int32],[UInt8],Int,[Int32]) {
         let p = screen.buffer
         guard CVPixelBufferGetPixelFormatType(p) == kCVPixelFormatType_32BGRA,
               CVPixelBufferLockBaseAddress(p,.readOnly) == kCVReturnSuccess else { return (0,[],[0,0],[],[],0,[]) }
@@ -70,16 +86,12 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
         var matches = [UInt8](repeating:0,count:samples.count)
         var positions = matches
         var rider: [Int32] = [0,0,0,0]
-        let families = samples.map { sample -> UInt8 in
-            switch PushPlan.baseName(sample.name) {
-            case "hog rider","hog","hogrider": return UInt8(ROYALE_RIDER)
-            case "ice golem": return UInt8(ROYALE_ICE_GOLEM)
-            case "musketeer": return UInt8(ROYALE_MUSKETEER)
-            default: return 0
-            }
+        let bank = cached ?? Bank(samples)
+        guard bank.families.count == samples.count, bank.pixels.count == samples.count * 144 else {
+            return (0,[],[0,0],[],[],0,[])
         }
-        let raw = royale_scan_lanes(base,w,h,s,samples.flatMap(\.feature),Int32(samples.count),
-                                    &sides,&details,&matches,&positions,families,&rider)
+        let raw = royale_scan_lanes(base,w,h,s,bank.pixels,Int32(samples.count),
+                                    &sides,&details,&matches,&positions,bank.families,&rider)
         var bridge = 0
         for i in samples.indices where positions[i] != 0 && ["x-bow","xbow"].contains(PushPlan.baseName(samples[i].name)) {
             bridge |= Int(positions[i])
@@ -163,6 +175,7 @@ struct RivalEditor: View {
 struct RoyaleCoach {
     let deck = PracticeDeck.load()
     let samples = RivalSample.load()
+    private lazy var bank = RivalSample.Bank(samples)
     var plan = PushPlan()
     var recent = [String]()
     var threat: Int32 = 0
@@ -282,7 +295,7 @@ struct RoyaleCoach {
             summary = "Meter unclear. Check your markers."
             return nil
         }
-        let (mask,rear,sides,details,matches,bridge,rider) = RivalSample.inspect(screen,samples:samples)
+        let (mask,rear,sides,details,matches,bridge,rider) = RivalSample.inspect(screen,samples:samples,cached:bank)
         guard matches.count == samples.count && details.count == 4 else {
             previousCue = .waiting
             previous = []
@@ -359,6 +372,17 @@ struct RoyaleCoach {
                 break
             }
         }
+        var nearWitch = 0, movingWitch = 0
+        for i in matches.indices where matches[i] != 0 && PushPlan.classify(samples[i].name) == PushPlan.witch {
+            nearWitch |= (Int(matches[i]) >> 4) & 3
+            movingWitch |= Int(matches[i]) & 3
+        }
+        let locked = plan.witchWindow(nearWitch,moved:movingWitch,at:lastFrame)
+        if (1...2).contains(locked), plan.rocketLane == 0 {
+            plan.rocketLane = locked
+            plan.witchAtTower = true
+            plan.towerTarget = "Witch"
+        }
         plan.observe(mask,kinds:kinds,at:lastFrame,rider:rider)
         plan.protection(ready:reading.monkReady && selectedSlot == nil && layout == 0,
                         threats:projectiles,elixir:reading.elixir,at:lastFrame)
@@ -388,7 +412,8 @@ struct RoyaleCoach {
         if layout == 0 || layout == 2 || selectedSlot != nil {
             let intercept = target.answersBarrel(plan.towerRoll)
             let rush = threat == 5 && plan.trackedHog & side != 0
-            if target == previousCue || intercept || rush { cue = target }
+            let towerShot = target.name == "Rocket" && plan.clearWitchShot
+            if target == previousCue || intercept || rush || towerShot { cue = target }
             previousCue = target
         } else { previousCue = .waiting }
         let defending = lanes != 0

@@ -68,6 +68,7 @@ int royale_scan_bridge(const uint8_t *p,int w,int h,int stride,const uint8_t *ba
 #define ROYALE_RIDER 1
 #define ROYALE_ICE_GOLEM 2
 #define ROYALE_MUSKETEER 3
+#define ROYALE_WITCH 4
 // rider[4] gives matched left/right y, then left/right x, in thousandths.
 // A zero pair means no rider. A different badge cannot move this target.
 int royale_scan_lanes(const uint8_t *p,int w,int h,int stride,const uint8_t *bank,int count,
