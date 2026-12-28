@@ -341,6 +341,44 @@ import CoreVideo
         print("PASS: full match bridge windows at 10 and 5 Hz, brief occlusion, stale selection and movement at 30 Hz")
     }
 
+    // Replay actual scanner rows. Keep the recorded hand fixed until the
+    // first response, since a different action changes the rest of a game.
+    static func checkStalls() throws {
+        let rows = try JSONDecoder().decode([[Int]].self,from:Data(contentsOf:URL(fileURLWithPath:"Tests/StallTrace.json")))
+        let cards = try JSONDecoder().decode([PracticeCard].self,from:Data(contentsOf:URL(fileURLWithPath:"Config/Arena/ArenaSamples.json")))
+        let deck = PracticeDeck()
+        let now = Date()
+        for (clip,ids) in [(0,[7,1,6,4]),(2,[7,2,6,1]),(3,[1,5,0,2]),(4,[3,0,1,7])] {
+            var state = PushPlan()
+            state.solo = true
+            state.weights = [:]
+            let screen = arena([80,90,70,100])
+            state.towers.update(screen,code:0,time:now.addingTimeInterval(-1))
+            state.towers.update(screen,code:0,time:now)
+            var last = 0, first = 0
+            for r in rows where r[0] == clip {
+                let t = r[1]
+                let stamp = now.addingTimeInterval(Double(t)/10)
+                state.meter(r[2],at:stamp)
+                state.badgeCounts = [r[8],r[9]]
+                state.track(r[4...7].map { Int32($0) },at:stamp)
+                state.rocketLane = state.witchWindow((r[10] >> 4) & 3,moved:r[10] & 3,at:stamp)
+                state.witchAtTower = state.rocketLane == 1
+                state.towerTarget = state.witchAtTower ? "Witch" : ""
+                state.observe(r[3],kinds:[r[10] == 0 ? 0 : PushPlan.witch,0],at:stamp)
+                let side = state.defenseSide(state.danger)
+                let reading = PracticeReading(features:[],hand:ids.map { cards[$0] },elixir:r[2],tip:nil)
+                let cue = deck.cue(reading,lanes:state.danger,threat:side == 0 ? 0 : state.types[side-1],plan:state)
+                let ok = clip < 3 ? cue.name == "Rocket" && cue.x < 0.5 :
+                    (cue.slot > 0 && side == (clip == 3 ? 2 : 1) && (cue.x < 0.5) == (side == 1))
+                if ok && last == t-1 { first = last; break }
+                last = ok ? t : 0
+            }
+            print("Stall replay",clip,"response tenths",first)
+            precondition(first > 0 && first <= [0:974,2:269,3:218,4:370][clip]!)
+        }
+    }
+
     static func checkDefense() {
         var plan = PushPlan()
         var deck = PracticeDeck()
@@ -1184,6 +1222,7 @@ import CoreVideo
         precondition(refreshed.updatingPortraits(from: samples) == refreshed)
         print("PASS: full preset portrait refresh preserves taught samples")
         try checkBridgeTrace()
+        try checkStalls()
         checkDefense()
         checkPortraitLearning()
         checkAlternateDecks()

@@ -198,7 +198,15 @@ struct PushPlan {
     var clearWitchShot:Bool {
         guard solo, witchAtTower, (1...2).contains(rocketLane), lane == 0,
               towerRoll == 0, close == 0, deep == 0, trackedHog == 0,
-              danger & (3-rocketLane) == 0, rushing == 0 else { return false }
+              rushing & (3-rocketLane) == 0 else { return false }
+        let opposite = 3-rocketLane
+        if danger & opposite != 0 {
+            // A vanished, unidentified badge above the river can linger
+            // in danger for 850 ms. Preserve every live or known threat.
+            let i = opposite-1
+            guard heights[i] == 0, types[i] == 0, badgeCounts[i] == 0,
+                  seenUntil[i].timeIntervalSince(observation) <= 0.45 else { return false }
+        }
         // Her spawned Skeletons can register before they reach the bridge.
         return heights[rocketLane-1] < 355 && !mixed[rocketLane-1]
     }
