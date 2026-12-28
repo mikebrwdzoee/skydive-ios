@@ -314,6 +314,16 @@ import CoreVideo
             kinds[side-1] = PushPlan.iceGolem
             state.observe(side,kinds:kinds,at:now)
             precondition(state.danger == 0 && state.passive == side)
+            var finish = state
+            let low = arena(side == 1 ? [100,100,0,100] : [100,100,100,0])
+            let rocketCard = PracticeCard(name:"Rocket",cost:6,role:1,feature:[])
+            let readyShot = PracticeReading(features:[],hand:[rocketCard,nil,nil,nil],elixir:6,tip:nil)
+            for tick in 0...2 {
+                finish.towers.update(low,code:0,time:now.addingTimeInterval(Double(tick)*0.25))
+                let cue = deck.cue(readyShot,lanes:0,threat:PushPlan.iceGolem,plan:finish)
+                if tick < 2 { precondition(cue == .waiting) }
+                else { precondition(cue.name == "Rocket" && (cue.x < 0.5) == (side == 1)) }
+            }
             kinds[side-1] = state.assess([5,PushPlan.iceGolem],lane:side-1)
             var rider: [Int32] = [0,0,0,0]
             rider[side-1] = 400
