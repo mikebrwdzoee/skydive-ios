@@ -22,6 +22,18 @@ struct PracticeDeck: Codable, Equatable, Sendable {
         }
     }
 
+    // Base costs for the teaching menu. Variable forms remain editable.
+    static let cardGroups: [[String]] = [
+        "Electro Spirit|Fire Spirit|Heal Spirit|Ice Spirit|Skeletons",
+        "Barbarian Barrel|Bats|Berserker|Bomber|Giant Snowball|Goblin Curse|Goblins|Ice Golem|Rage|Spear Goblins|Suspicious Bush|The Log|Wall Breakers|Zap",
+        "Archers|Arrows|Bandit|Cannon|Clone|Dart Goblin|Earthquake|Elixir Golem|Firecracker|Fisherman|Goblin Barrel|Goblin Gang|Guards|Ice Wizard|Knight|Little Prince|Mega Minion|Miner|Minions|Princess|Royal Delivery|Royal Ghost|Skeleton Army|Skeleton Barrel|Tombstone|Tornado|Vines",
+        "Baby Dragon|Battle Healer|Battle Ram|Bomb Tower|Dark Prince|Electro Wizard|Fireball|Flying Machine|Freeze|Furnace|Goblin Cage|Goblin Demolisher|Goblin Drill|Goblin Hut|Golden Knight|Hog Rider|Hunter|Inferno Dragon|Lumberjack|Magic Archer|Mighty Miner|Mini P.E.K.K.A|Minion Giant|Mortar|Mother Witch|Musketeer|Night Witch|Phoenix|Poison|Rune Giant|Skeleton Dragons|Skeleton King|Tesla|Valkyrie|Zappies",
+        "Archer Queen|Balloon|Barbarians|Bowler|Cannon Cart|Electro Dragon|Executioner|Giant|Goblin Machine|Goblinstein|Graveyard|Inferno Tower|Minion Horde|Monk|Prince|Ram Rider|Rascals|Ronin|Royal Hogs|Void|Witch|Wizard",
+        "Barbarian Hut|Boss Bandit|Elite Barbarians|Elixir Collector|Giant Skeleton|Goblin Giant|Lightning|Rocket|Royal Giant|Sparky|Spirit Empress|X-Bow",
+        "Barbarian King|Electro Giant|Lava Hound|Mega Knight|P.E.K.K.A|Royal Recruits",
+        "Golem",
+        "Three Musketeers",
+    ].map { $0.components(separatedBy:"|") }
     static let key = "practice.deck.v1"
     static let roles = ["Flexible", "Defense", "Pressure", "Cycle"]
     var fast = true

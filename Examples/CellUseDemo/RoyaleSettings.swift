@@ -103,6 +103,7 @@ struct RoyaleSettings: View {
             if !scan && !drill { RivalEditor(frame:frame,point:$rivalPoint) }
             if rivalPoint == nil, selected < 4, !drill, !scan, let reading {
                 Section("Teach card \(selected+1)") {
+                    cardCatalog
                     TextField("Card name",text:$name)
                     Stepper("Cost \(cost)",value:$cost,in:1...10)
                     Picker("Role",selection:$role) {
@@ -133,6 +134,23 @@ struct RoyaleSettings: View {
         .task(id:selection) { await loadMedia() }
         .task(id:seekID) { await reviewMovie() }
         .onDisappear { scan = false; seeking = false; movie = nil; renderer = nil; seekID = UUID() }
+    }
+
+    private var cardCatalog: some View {
+        Menu("Choose a card by elixir") {
+            Button("Mirror · variable cost") { name = "Mirror"; role = 0; status = "Mirror changes cost and is review-only." }
+            ForEach(PracticeDeck.cardGroups.indices,id:\.self) { i in
+                Menu(String(i+1) + " elixir") {
+                    ForEach(PracticeDeck.cardGroups[i],id:\.self) { entry in
+                        Button(entry) {
+                            name = entry
+                            cost = i+1
+                            role = deck.cards.first(where: { $0.name == entry })?.role ?? 0
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private var archiveName: String {

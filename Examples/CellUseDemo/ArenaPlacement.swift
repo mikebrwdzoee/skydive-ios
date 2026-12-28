@@ -509,20 +509,20 @@ private extension PracticeDeck {
         "golem","electro dragon","archers","monk","lumberjack","rocket","tornado","elixir collector"
     ]
     static let airDefenders: Set<String> = [
-        "archers","musketeer","wizard","witch","mother witch","hunter","firecracker","magic archer",
+        "princess","goblin hut","furnace","goblinstein","archers","musketeer","wizard","witch","mother witch","hunter","firecracker","magic archer",
         "ice wizard","electro wizard","executioner","flying machine","little prince","archer queen",
         "spear goblins","goblin gang","dart goblin","minions","minion horde","bats","phoenix",
         "electro dragon","baby dragon","inferno dragon","skeleton dragons","mega minion","zappies",
         "rascals","three musketeers","tesla","inferno tower","electro spirit","ice spirit","fire spirit"
     ]
     static let splashDefenders: Set<String> = [
-        "baby dragon","wizard","executioner","witch","firecracker","ice wizard","electro dragon",
+        "princess","furnace","baby dragon","wizard","executioner","witch","firecracker","ice wizard","electro dragon",
         "skeleton dragons","bomber","valkyrie","dark prince","mega knight","bowler","bomb tower",
         "skeleton king","royal ghost","goblin demolisher","fire spirit","electro spirit"
     ]
     static let bridgeAttackers: Set<String> = [
         "hog rider","royal hogs","battle ram","ram rider","wall breakers","skeleton barrel",
-        "balloon","royal giant","suspicious bush"
+        "balloon","royal giant","minion giant","suspicious bush"
     ]
     static let rearTanks: Set<String> = [
         "golem","giant","lava hound","electro giant","goblin giant","rune giant","elixir golem"
@@ -556,7 +556,8 @@ private extension PracticeDeck {
             guard let card = entry, card.cost > 0, card.cost <= amount else { continue }
             let n = PushPlan.baseName(card.name)
             let kind = PushPlan.classify(n)
-            let ranged = Self.airDefenders.contains(n) || ["bowler","bomber","sparky","cannon cart"].contains(n)
+            let targetsAir = Self.airDefenders.contains(n) || (n == "spirit empress" && card.cost >= 6)
+            let ranged = targetsAir || ["bowler","bomber","sparky","cannon cart"].contains(n)
             let building = kind == PushPlan.building || kind == PushPlan.tesla || kind == PushPlan.xbow
             let bridge = Self.bridgeAttackers.contains(n)
             let heavy = Self.rearTanks.contains(n)
@@ -583,7 +584,7 @@ private extension PracticeDeck {
                     }
                     continue
                 }
-                if air && !Self.airDefenders.contains(n) { continue }
+                if air && !targetsAir { continue }
                 if building {
                     guard !urgent, tank || air || crowd || threat == 0 else { continue }
                     let priority = tank ? 161 : (air ? 129 : 101)
@@ -595,6 +596,11 @@ private extension PracticeDeck {
                 let killer = ["mini p.e.k.k.a","p.e.k.k.a","hunter","inferno dragon","prince","skeleton army","guards","lumberjack"].contains(n)
                 var priority = ranged ? 105 : 102
                 if tank && killer { priority = 144 }
+                if tank && n == "ice golem" && !urgent && threat != 5 {
+                    consider(124,332,807,"Kite toward center")
+                    continue
+                }
+                if crowd && !air && n == "barbarian king" { priority = 134 }
                 if crowd && Self.splashDefenders.contains(n) { priority = 142 }
                 if air && !crowd && ["musketeer","hunter","inferno dragon","archer queen"].contains(n) { priority = 148 }
                 if threat == PushPlan.xbow && !ranged { priority = 145 }
@@ -607,7 +613,10 @@ private extension PracticeDeck {
             }
             let buffer = plan.expectAir || anticipated == 1 ? 4 : max(2,min(5,reserve))
             if plan.far != 0 && (bridge || heavy || direct || building || card.cost > 4) { continue }
-            if direct {
+            if ["bandit","battle healer","royal ghost","dark prince","golden knight","boss bandit"].contains(n) &&
+                plan.far == 0 && (counter || plan.hasFront) && remaining >= buffer {
+                consider(139,165,788,"Reinforce at bridge")
+            } else if direct {
                 if remaining >= buffer && plan.towers.visibleEnemy(side) && (counter || plan.hasFront || amount >= 9) {
                     consider(151,150,383,"Tower pressure")
                 }

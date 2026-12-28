@@ -78,6 +78,33 @@ import CoreVideo
         print("PASS: tower confidence, occlusions, capture stalls, lane choices, recovery and 2v2")
     }
 
+    static func checkPortraitLearning() {
+        func portrait(_ name:String, _ blue:UInt8) -> PracticeCard {
+            let pixels: [UInt8] = (0..<144).map { $0 % 3 == 0 ? blue : 30 }
+            return PracticeCard(name:name,cost:3,role:1,feature:pixels)
+        }
+        var deck = PracticeDeck()
+        let gray = portrait("Knight",30), primary = portrait("Knight",90)
+        let evolved = portrait("KNIGHT",200)
+        precondition(!deck.teach(gray))
+        precondition(deck.teach(primary))
+        precondition(deck.teach(gray))
+        precondition(deck.teach(evolved))
+        precondition(deck.cards.count == 1 && deck.cards[0].id == primary.id)
+        let learned = deck.cards[0]
+        precondition(learned.dimmed == gray.feature && learned.alternate == primary.feature)
+        precondition(learned.feature == evolved.feature && !deck.completeLineup)
+        for duplicate in [gray,primary,evolved] {
+            precondition(!deck.teach(portrait("Cannon",duplicate.feature[0])))
+        }
+        for i in 1...7 {
+            precondition(deck.teach(portrait("Card \(i)",UInt8(100+i))))
+        }
+        precondition(deck.completeLineup)
+        precondition(!deck.teach(portrait("Ninth",160)))
+        print("PASS: custom portraits, stable identity, gray forms and lineup limits")
+    }
+
     // Exercise the planner after changing all eight cards. Recognition is
     // intentionally separate here: these fixtures supply known hand identities.
     static func checkAlternateDecks() {
@@ -750,6 +777,9 @@ import CoreVideo
             "Barbarian King|Electro Giant|Royal Recruits|Lava Hound|Mega Knight|P.E.K.K.A|Golem|Three Musketeers|Mirror"
         ].flatMap { $0.components(separatedBy:"|") }
         precondition(Set(names).count == 124)
+        let teaching = PracticeDeck.cardGroups.flatMap { $0 }
+        precondition(teaching.count == 123 && Set(teaching) == Set(names).subtracting(["Mirror"]))
+        precondition(PracticeDeck.cardGroups[5].contains("Rocket") && PracticeDeck.cardGroups[7] == ["Golem"])
         for name in names {
             precondition(PushPlan.classify(name) != 0, "Missing role: " + name)
         }
@@ -959,6 +989,7 @@ import CoreVideo
         precondition(refreshed.updatingPortraits(from: samples) == refreshed)
         print("PASS: full preset portrait refresh preserves taught samples")
         checkDefense()
+        checkPortraitLearning()
         checkAlternateDecks()
         var cycle = MatchLifecycle()
         let intro = Date()
