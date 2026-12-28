@@ -82,9 +82,9 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
             let ref = samples[i].feature
             var patch = [UInt8](repeating:0,count:144)
             var best = 19 * 144
-            for edge in stride(from:78,through:228,by:5) {
+            for edge in stride(from:78,through:228,by:3) {
                 for x in [edge,709-edge] {
-                    for y in stride(from:207,through:297,by:5) {
+                    for y in stride(from:207,through:297,by:3) {
                         let offset = (y+6)*Int(h)/1536*Int(s) + x*Int(w)/709*4
                         let green = Int(base[offset+1])
                         guard Int(base[offset]) > green+32, Int(base[offset+2]) > green+32,
