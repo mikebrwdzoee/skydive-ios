@@ -392,6 +392,14 @@ struct PushPlan {
         decisions.insert(context)
         let now = Date()
         let card = name.lowercased()
+        // Once a deployment is confirmed against a deep opposite push,
+        // the old rear tank no longer owns the next support decision.
+        if solo && supporting && context.hasPrefix("defense-") && lane != frontLane &&
+            deep & lane != 0 && ["monk","lumberjack","archers","electro dragon"].contains(card) {
+            pushUntil = .distantPast
+            frontLane = 0
+            supportCount = 0
+        }
         if card == "monk" {
             monkLane = lane
             monkDeployed = now

@@ -73,7 +73,7 @@ extension PracticeDeck {
         if plan.solo && !defense && plan.supporting && plan.supportCount == 0 &&
             (6...16).contains(plan.frontAge) && plan.towerRoll == 0 &&
             !plan.towers.kingAtRisk && (1...2).contains(plan.frontLane) &&
-            plan.far & (3-plan.frontLane) == 0 && anticipated == 0 &&
+            plan.far & (3-plan.frontLane) == 0 && (anticipated == 0 || reading.elixir == 10) &&
             reading.hand.contains(where: { $0?.name.lowercased() == "tornado" }),
            let i = reading.hand.firstIndex(where: { $0?.name.lowercased() == "electro dragon" }),
            let card = reading.hand[i], reading.elixir >= card.cost + 3 {
@@ -81,6 +81,19 @@ extension PracticeDeck {
             let y: Double = plan.frontAge < 9 ? 1020 : (plan.frontAge < 13 ? 925 : 823)
             return ArenaCue(slot:i+1,name:card.name,x:(left ? 235.0 : 474.0)/709,y:y/1536,
                             location:left ? "Left Golem escort" : "Right Golem escort")
+        }
+        // After a ranged escort has been confirmed, let the fast melee
+        // catch up only while that escort is recent and the bank can recover.
+        if plan.solo && !defense && plan.supporting && plan.supportCount == 1 &&
+            plan.towerRoll == 0 && plan.far == 0 && plan.quiet && (1...2).contains(plan.frontLane) &&
+            (9...19).contains(plan.frontAge) && plan.electroUntil[plan.frontLane-1] > Date() &&
+            !plan.towers.critical && plan.towers.exposed == 0 && !plan.expectSiege &&
+            !plan.expectAir && anticipated != 1,
+           let i = reading.hand.firstIndex(where: { $0?.name.lowercased() == "lumberjack" }),
+           let unit = reading.hand[i], reading.elixir >= unit.cost + (plan.expectBait ? 3 : (plan.late ? 2 : 4)) {
+            let x: Double = plan.frontLane == 1 ? 174 : 535
+            return ArenaCue(slot:i+1,name:unit.name,x:x/709,y:(plan.frontAge < 13 ? 946.0 : 812.0)/1536,
+                            location:"Lumberjack behind escort")
         }
         // Reserve elixir while a distant unit is still on the opponent's side.
         let capped = plan.nearCap && reading.elixir >= 9
@@ -100,13 +113,13 @@ extension PracticeDeck {
         if plan.solo && !defense && plan.counter && !plan.supporting &&
             plan.quiet && plan.far == 0 && plan.towerRoll == 0 &&
             !plan.towers.kingAtRisk && !plan.towers.critical &&
-            (1...2).contains(plan.lastLane) && anticipated == 0 {
+            (1...2).contains(plan.lastLane) {
             let ranged = ["archers","electro dragon"].contains(plan.defender)
             let melee = ["monk","lumberjack"].contains(plan.defender)
             let lane = plan.lastLane
             if (ranged || melee) && plan.covered[lane-1] <= Date() {
                 let options = ranged ? ["monk","lumberjack"] : ["archers","electro dragon"]
-                let reserve = plan.expectAir ? 5 : 3
+                let reserve = plan.expectAir || anticipated == 1 ? 5 : (anticipated == 2 ? 4 : 3)
                 for option in options {
                     guard let i = cards.firstIndex(where: { $0?.name.lowercased() == option }),
                           let unit = cards[i], reading.elixir >= unit.cost + reserve,
@@ -128,7 +141,11 @@ extension PracticeDeck {
             (plan.health[side-1] > 24 || plan.badgeCounts[side-1] >= 4) &&
             [0,2,PushPlan.witch,PushPlan.ranged,PushPlan.goblins].contains(threat) {
             let left = side == 1
-            for name in ["monk","lumberjack","archers","electro dragon"] {
+            let splitPressure = lanes == 3 && plan.covered[2-side] <= Date()
+            let blockers = splitPressure && reading.elixir < 8 ?
+                ["archers","lumberjack","monk","electro dragon"] :
+                ["monk","lumberjack","archers","electro dragon"]
+            for name in blockers {
                 guard let i = cards.firstIndex(where: { $0?.name.lowercased() == name }),
                       let unit = cards[i], unit.cost <= reading.elixir else { continue }
                 let ranged = name == "archers" || name == "electro dragon"
@@ -265,7 +282,7 @@ extension PracticeDeck {
                 if tornado && plan.expectBait && !urgent && !chain && threat != 1 { continue }
                 if tornado && !urgent && !crowd && threat != 1 { continue }
                 let score: Int32
-                if tornado { score = chain && !oppositeNeedsCover ? 121 : (urgent && crowd ? 92 : 52) }
+                if tornado { score = chain && !oppositeNeedsCover && plan.badgeCounts[side-1] >= 3 && !plan.expectBait && threat != 2 ? 142 : (chain && !oppositeNeedsCover ? 121 : (urgent && crowd ? 92 : 52)) }
                 else { score = evolvedBones ? 165 : 118 }
                 if score > best { best = score; index = i }
                 continue
@@ -335,6 +352,7 @@ extension PracticeDeck {
             if kind == 5 {
                 // Don't invest with just a spell, a melee unit or a tank left.
                 guard plan.quiet && !plan.towers.behind && !follow && airCover(after:candidate) else { continue }
+                if plan.solo && (plan.towers.exposed != 0 || plan.counter || plan.late) { continue }
             }
             if plan.expectAir {
                 let mustHold = plan.towers.critical || plan.towers.behind

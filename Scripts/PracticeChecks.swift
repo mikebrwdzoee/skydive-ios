@@ -530,6 +530,20 @@ import CoreVideo
             precondition(support.slot == 2 && (support.x < 0.5) == (side == 1))
             let divert = deck.cue(recorded,lanes:3-side,threat:1,plan:escortPlan)
             precondition(!divert.location.hasSuffix("Golem escort"))
+            escortPlan.played("Electro Dragon",lane:side,context:"support-electro dragon")
+            escortPlan.clearSince = now.addingTimeInterval(-3)
+            escortPlan.startTime = now.addingTimeInterval(-130)
+            let second = PracticeReading(features:[],hand:[rocket,melee,pump,spell],elixir:6,tip:nil)
+            let rush = deck.cue(second,lanes:0,plan:escortPlan)
+            precondition(rush.slot == 2 && (rush.x < 0.5) == (side == 1))
+            escortPlan.deep = 3-side
+            escortPlan.played("Archers",lane:3-side,context:"defense-2-archers")
+            precondition(!escortPlan.supporting && !escortPlan.hasFront)
+            escortPlan.deep = 0
+            escortPlan.covered[2-side] = .distantPast
+            let regroup = PracticeReading(features:[],hand:[rocket,melee,pump,spell],elixir:8,tip:nil)
+            let back = deck.cue(regroup,lanes:0,anticipated:2,plan:escortPlan)
+            precondition(back.slot == 2 && (back.x < 0.5) == (side == 2))
             var urgentPlan = PushPlan()
             urgentPlan.solo = true
             urgentPlan.badgeCounts = [4,4]
