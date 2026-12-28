@@ -172,7 +172,7 @@ struct PlayTracker {
                 }
                 // A missed cancellation may leave a card lifted. Resume only
                 // for a fresh matching request, never from the retained aim.
-                guard placements == 0, stillWanted, amount >= cost, elapsed >= 0.8, selected >= 2 else { return .wait }
+                guard placements == 0, stillWanted, amount >= cost, elapsed >= 0.35, selected >= 2 else { return .wait }
                 released = false
             }
             if placements > 0 {
@@ -198,7 +198,9 @@ struct PlayTracker {
         if placements > 0 && current != id && (current != nil || amount <= before-cost) {
             return .confirmed
         }
-        if neutral >= 2 && (released || elapsed >= 1.25) { return .reassess }
+        // Two neutral frames with the same unspent card mean selection may have missed.
+        let missed = placements == 0 && current == id && amount >= before && elapsed >= 0.55
+        if neutral >= 2 && (released || missed || elapsed >= 1.25) { return .reassess }
         return .wait
     }
 }
