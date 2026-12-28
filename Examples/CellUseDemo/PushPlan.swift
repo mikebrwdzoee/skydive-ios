@@ -330,6 +330,7 @@ struct PushPlan {
         if danger != 0 || far != 0 { clearSince = nil }
         else if clearSince == nil { clearSince = time }
     }
+    private(set) var defender = ""
     var defenseUntil = Date.distantPast
     var laneUntil = Date.distantPast
     var directedLane = 0
@@ -415,10 +416,12 @@ struct PushPlan {
             // A stun buys time but leaves the ground path open.
             let needsBlock = card == "electro dragon" && (defended == 2 || badgeCounts[lane-1] >= 4)
             covered[lane-1] = now.addingTimeInterval(needsBlock ? 0.45 : delay)
+            defender = card
             defenseUntil = now.addingTimeInterval(8)
             if !supporting { lastLane = lane }
         } else {
             // One follow-up per defense. A single red marker must not drain the hand.
+            defender = ""
             defenseUntil = .distantPast
         }
     }

@@ -475,6 +475,37 @@ import CoreVideo
             precondition(rescue([rocket,pump,spell,tank]).slot == 3)
             precondition(rescue([spell,tank,rocket,monk],PushPlan.skeletons) == .waiting)
         }
+        for side in [1,2] {
+            for defender in ["Archers","Electro Dragon","Monk","Lumberjack"] {
+                var transition = PushPlan()
+                transition.solo = true
+                transition.played(defender,lane:side,context:"defense-2")
+                transition.clearSince = now.addingTimeInterval(-2)
+                transition.covered[side-1] = .distantPast
+                let ranged = ["Archers","Electro Dragon"].contains(defender)
+                let hand: [PracticeCard?] = ranged ? [rocket,pump,melee,tank] : [tank,bow,pump,rocket]
+                func followUp(_ amount:Int, _ lanes:Int = 0) -> ArenaCue {
+                    let read = PracticeReading(features:[],hand:hand,elixir:amount,tip:nil)
+                    return deck.cue(read,lanes:lanes,plan:transition)
+                }
+                let minimum = ranged ? 7 : 6
+                precondition(followUp(minimum-1) == .waiting)
+                precondition(!followUp(10,3-side).location.hasSuffix("counterattack"))
+                let reply = followUp(minimum)
+                precondition(reply.name == (ranged ? "Lumberjack" : "Archers"))
+                precondition((reply.x < 0.5) == (side == 1) && reply.location.hasSuffix("counterattack"))
+                transition.played(reply.name,lane:side,context:"counter-test")
+                precondition(!transition.counter && transition.defender.isEmpty)
+            }
+            var urgentPlan = PushPlan()
+            urgentPlan.solo = true
+            urgentPlan.badgeCounts = [4,4]
+            urgentPlan.observe(side | (side << 12),kinds:[2,2],at:now)
+            let cheap = PracticeReading(features:[],hand:[rocket,monk,pump,bow],elixir:3,tip:nil)
+            let intercept = deck.cue(cheap,lanes:side,threat:2,plan:urgentPlan)
+            precondition(intercept.slot == 4 && (intercept.x < 0.5) == (side == 1))
+        }
+        print("PASS: mirrored defense, reserve, counterattack and interruption")
         var staticTesla = PushPlan()
         staticTesla.solo = true
         staticTesla.badgeCounts = [1,0]

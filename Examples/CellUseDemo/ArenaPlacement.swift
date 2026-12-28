@@ -64,9 +64,34 @@ extension PracticeDeck {
         let approaching = plan.towerApproach & side != 0 && plan.freshHog & side != 0
         if defense && plan.covered[side-1] > Date() && !(canPull && approaching) { return .waiting }
         if canPull && !approaching && plan.deep & side == 0 { return .waiting }
+        // A confirmed defensive play gives a short estimate of friendly
+        // presence. Cancel on either lane and keep a response in reserve.
+        if plan.solo && !defense && plan.counter && !plan.supporting &&
+            plan.quiet && plan.far == 0 && plan.towerRoll == 0 &&
+            !plan.towers.kingAtRisk && !plan.towers.critical &&
+            (1...2).contains(plan.lastLane) && anticipated == 0 {
+            let ranged = ["archers","electro dragon"].contains(plan.defender)
+            let melee = ["monk","lumberjack"].contains(plan.defender)
+            let lane = plan.lastLane
+            if (ranged || melee) && plan.covered[lane-1] <= Date() {
+                let options = ranged ? ["monk","lumberjack"] : ["archers","electro dragon"]
+                let reserve = plan.expectAir ? 5 : 3
+                for option in options {
+                    guard let i = cards.firstIndex(where: { $0?.name.lowercased() == option }),
+                          let unit = cards[i], reading.elixir >= unit.cost + reserve,
+                          !plan.expectAir || airCover(after:unit) else { continue }
+                    let x: Double = lane == 1 ? 167 : 542
+                    return ArenaCue(slot:i+1,name:unit.name,x:x/709,y:(ranged ? 770.0 : 845.0)/1536,
+                                    location:lane == 1 ? "Left counterattack" : "Right counterattack")
+                }
+                if reading.elixir < 9 { return .waiting }
+            }
+        }
         // A live crossing overrides a queued rear push even when the hand
         // changes. Require a substantial contact, never a lone small badge.
-        if defense && plan.solo && reading.elixir == 10 && plan.towerRoll == 0 &&
+        if defense && plan.solo && plan.towerRoll == 0 &&
+            (reading.elixir == 10 || (reading.elixir >= 3 && plan.deep & side != 0 &&
+                (plan.rushing & side != 0 || plan.advancing & side != 0 || plan.badgeCounts[side-1] >= 4))) &&
             plan.close & side != 0 && !plan.ignoreContact(side-1) &&
             (plan.deep & side != 0 || plan.groups & side != 0 || plan.advancing & side != 0) &&
             (plan.health[side-1] > 24 || plan.badgeCounts[side-1] >= 4) &&
