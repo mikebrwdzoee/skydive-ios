@@ -93,6 +93,18 @@ struct PushPlan {
     var rocketLane = 0
     var witchAtTower = false
     var sparkyAtTower = false
+    var towerTarget = ""
+    var rearPump: (x:Int,y:Int)?
+    // Value only durable, identifiable support in the tower overlap.
+    // An evolution changes priority, never the actual elixir cost.
+    static func rocketValue(_ name:String) -> Int {
+        switch baseName(name) {
+        case "sparky","elixir collector","pump","x-bow","xbow": return 6
+        case "witch","wizard","archer queen","executioner","cannon cart","electro dragon","balloon","minion horde": return 5
+        case "musketeer","magic archer","mother witch","night witch","hunter","flying machine","electro wizard","zappies": return 4
+        default: return 0
+        }
+    }
     func distantOnly(_ lane:Int) -> Bool {
         (1...2).contains(lane) && heights[lane-1] < 295 && types[lane-1] == 0 &&
             badgeCounts[lane-1] == 0 && rushing & lane == 0

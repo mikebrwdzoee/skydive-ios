@@ -47,10 +47,21 @@ extension PracticeDeck {
             let clearPath = sparky && plan.supporting && plan.frontLane == lane &&
                 (5...18).contains(plan.frontAge) && plan.towers.exposed == 0 &&
                 !plan.expectAir && !plan.expectSiege && !plan.expectBait
-            let reserve = clearPath ? 0 : (witch && !plan.expectBait ? 2 : 3)
+            let value = PushPlan.rocketValue(plan.towerTarget)
+            let pump = finish == 0 ? plan.rearPump : nil
+            let protected = plan.expectBait || plan.expectSiege || plan.towers.exposed != 0
+            let reserve = clearPath ? 0 : (protected ? 3 : (witch || value >= 5 ? 2 : 3))
             if finish != 0 || (!plan.towers.critical && plan.towerRoll == 0 &&
                 reading.elixir >= card.cost+reserve && plan.towers.visibleEnemy(lane) &&
                 otherClear && (!plan.expectAir || airCover(after:card))) {
+                if let pump {
+                    // Bias toward the building while clipping the tower where possible.
+                    let towerX = lane == 1 ? 150 : 559
+                    let aimX = Double(pump.x + (towerX-pump.x)/3)
+                    let aimY = Double(pump.y + min(47,(380-pump.y)/2))
+                    return ArenaCue(slot:slot+1,name:card.name,x:aimX/709,y:aimY/1536,
+                                    location:"Rocket rear Collector")
+                }
                 let x = (witch || sparky) ? (lane == 1 ? 197.0 : 512.0) : (lane == 3 ? 354.0 : (lane == 1 ? 150.0 : 559.0))
                 let y = (witch || sparky) ? 419.0 : (lane == 3 ? 259.0 : (finish == 0 ? 402.0 : 383.0))
                 return ArenaCue(slot:slot+1,name:card.name,x:x/709,y:y/1536,

@@ -74,7 +74,36 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
         for i in samples.indices where positions[i] != 0 && ["x-bow","xbow"].contains(PushPlan.baseName(samples[i].name)) {
             bridge |= Int(positions[i])
         }
-        return (Int(raw),[],sides,details,matches,bridge)
+        // Rear buildings overlap tower labels, where the badge detector
+        // deliberately skips pixels. Look for the cylinder itself instead.
+        var rear: [UInt8] = []
+        if let i = samples.firstIndex(where: { $0.name == "Elixir Collector" && $0.variant == "rear" }) {
+            matches[i] = 0
+            let ref = samples[i].feature
+            var patch = [UInt8](repeating:0,count:144)
+            var best = 19 * 144
+            for edge in stride(from:78,through:228,by:5) {
+                for x in [edge,709-edge] {
+                    for y in stride(from:207,through:297,by:5) {
+                        let offset = (y+6)*Int(h)/1536*Int(s) + x*Int(w)/709*4
+                        let green = Int(base[offset+1])
+                        guard Int(base[offset]) > green+32, Int(base[offset+2]) > green+32,
+                              royale_sample(base,w,h,s,Double(x)/709,Double(y)/1536,0.08,&patch)
+                        else { continue }
+                        var score = 0
+                        for k in patch.indices {
+                            score += abs(Int(patch[k])-Int(ref[k]))
+                            if score >= best { break }
+                        }
+                        if score < best {
+                            best = score
+                            rear = [UInt8(x/4),UInt8(y/4)]
+                        }
+                    }
+                }
+            }
+        }
+        return (Int(raw),rear,sides,details,matches,bridge)
     }
 }
 
@@ -135,6 +164,7 @@ struct RoyaleCoach {
     var previousCue = ArenaCue.waiting
     private var priorBridge = 0
     var previous:[UInt8] = []
+    private var rearReading:[UInt8] = []
     var seen = [String:Date]()
     var lastTime = Date.distantPast
     var lastTip = ""
@@ -242,7 +272,7 @@ struct RoyaleCoach {
             summary = "Meter unclear. Check your markers."
             return nil
         }
-        let (mask,_,sides,details,matches,bridge) = RivalSample.inspect(screen,samples:samples)
+        let (mask,rear,sides,details,matches,bridge) = RivalSample.inspect(screen,samples:samples)
         guard matches.count == samples.count && details.count == 4 else {
             previousCue = .waiting
             previous = []
@@ -257,6 +287,16 @@ struct RoyaleCoach {
         plan.bridgeSiege = priorBridge == bridge ? bridge : 0
         priorBridge = bridge
         plan.rocketLane = 0
+        plan.towerTarget = ""
+        plan.rearPump = nil
+        if !previous.isEmpty && rear.count == 2 && rearReading.count == 2 &&
+            abs(Int(rear[0])-Int(rearReading[0])) <= 2 && abs(Int(rear[1])-Int(rearReading[1])) <= 2 {
+            let x = Int(rear[0])*4
+            plan.rocketLane = x < 354 ? 1 : 2
+            plan.rearPump = (x,Int(rear[1])*4)
+            plan.towerTarget = "Elixir Collector"
+        }
+        rearReading = rear
         plan.witchAtTower = false
         plan.sparkyAtTower = false
         for side in 0..<2 {
@@ -273,7 +313,10 @@ struct RoyaleCoach {
                 // Require the same valuable target in the narrow tower zone
                 // across frames. A moving troop outside it invalidates the cue.
                 if previous.indices.contains(i) && previous[i] & matches[i] & (16 << side) != 0 &&
-                    ["witch","wizard","musketeer","archer queen","executioner","sparky","elixir collector"].contains(PushPlan.baseName(samples[i].name)) {
+                    PushPlan.rocketValue(samples[i].name) > 0 &&
+                    PushPlan.rocketValue(samples[i].name) > PushPlan.rocketValue(plan.towerTarget) {
+                    plan.towerTarget = samples[i].name
+                    plan.rearPump = nil
                     plan.rocketLane = side+1
                     plan.sparkyAtTower = PushPlan.baseName(samples[i].name) == "sparky"
                     plan.witchAtTower = PushPlan.baseName(samples[i].name) == "witch"

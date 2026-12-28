@@ -440,6 +440,17 @@ import CoreVideo
             precondition(shot.slot == 1 && (shot.x > 0.5) == (side == 2) && shot.y < 0.28)
             precondition(deck.cue(hand,lanes:3-side,plan:window).name != "Rocket")
             window.witchAtTower = false
+            precondition(PushPlan.rocketValue("Evo Skeletons") == 0)
+            precondition(PushPlan.rocketValue("Evo Wizard") == 5)
+            precondition(PushPlan.rocketValue("Pump") == 6)
+            var bank = plan
+            bank.rocketLane = side
+            bank.far = 0
+            bank.towerTarget = "Elixir Collector"
+            bank.rearPump = (side == 1 ? 90 : 619,250)
+            let deny = deck.cue(hand,lanes:0,plan:bank)
+            precondition(deny.slot == 1 && deny.y < 0.2 && (deny.x < 0.5) == (side == 1))
+            precondition(deck.cue(hand,lanes:3-side,plan:bank).name != "Rocket")
             var spark = plan
             spark.far = side
             spark.rocketLane = side
