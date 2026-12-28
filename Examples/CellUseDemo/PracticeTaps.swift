@@ -208,12 +208,14 @@ import DeviceHubMedia
         let replacement = target.slot - 1
         let newDefense = coach.plan.danger & lane != 0 &&
             (coach.plan.close & lane != 0 || coach.plan.trackedHog & lane != 0)
-        let cappedCover = coach.plan.stalledAtTen && read.elixir == 10 &&
+        let witchShot = target.name == "Rocket" && target.location == "Rocket tower and support" &&
+            coach.plan.clearWitchShot && coach.plan.rocketLane == lane && (0.15...0.28).contains(target.y)
+        let cappedCover = read.elixir == 10 && (coach.plan.stalledAtTen || coach.plan.danger & lane != 0) &&
             ["archers","lumberjack","monk","electro dragon"].contains(PushPlan.baseName(target.name))
         let switchReady = raised == slot && replacement != slot && calibrated(replacement) &&
             read.playable(replacement) && read.hand[replacement]?.name == target.name &&
-            target == coach.cue && (newDefense || towerRoll || cappedCover) &&
-            (0.48...0.74).contains(target.y) && (0.1...0.9).contains(target.x)
+            target == coach.cue && (0.1...0.9).contains(target.x) &&
+            (witchShot || ((newDefense || towerRoll || cappedCover) && (0.48...0.74).contains(target.y)))
         let action = tracker.observe(at:stamp,raised:raised,boundary:boundary,current:current?.id,
                                      amount:read.elixir,stillWanted:wanted,fresh:valid(),
                                      staging:staging,replacementReady:switchReady)
