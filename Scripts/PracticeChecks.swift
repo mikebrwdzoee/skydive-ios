@@ -78,6 +78,97 @@ import CoreVideo
         print("PASS: tower confidence, occlusions, capture stalls, lane choices, recovery and 2v2")
     }
 
+    // Exercise the planner after changing all eight cards. Recognition is
+    // intentionally separate here: these fixtures supply known hand identities.
+    static func checkAlternateDecks() {
+        func make(_ lineup: [(String,Int)]) -> PracticeDeck {
+            var deck = PracticeDeck()
+            deck.cards = lineup.map { PracticeCard(name:$0.0,cost:$0.1,role:0,feature:[]) }
+            return deck
+        }
+        let cycle = make([("Hog Rider",4),("Cannon",3),("Musketeer",4),("The Log",2),
+                          ("Fireball",4),("Ice Golem",2),("Ice Spirit",1),("Skeletons",1)])
+        let giant = make([("Giant",5),("Mini P.E.K.K.A",4),("Arrows",3),("Bomber",2),
+                          ("Mega Minion",3),("Prince",5),("Zap",2),("Dark Prince",4)])
+        let bait = make([("Goblin Barrel",3),("Princess",3),("Knight",3),("Goblin Gang",3),
+                         ("Inferno Tower",5),("Ice Spirit",1),("Rocket",6),("The Log",2)])
+        let now = Date()
+        var tracking = PushPlan()
+        tracking.solo = true
+        tracking.played("Giant Snowball",lane:1,context:"open-snowball")
+        precondition(!tracking.hasFront && !tracking.supporting)
+        tracking.played("Ice Golem",lane:2,context:"open-ice golem")
+        precondition(tracking.hasFront && tracking.frontLane == 2 && !tracking.supporting)
+        tracking.played("Lava Hound",lane:1,context:"open-lava hound")
+        precondition(tracking.supporting && tracking.frontLane == 1)
+        let targetX = 150.0/709, targetY = 383.0/1536
+        precondition(!tracking.permitsTowerPressure("Miner",x:targetX,y:targetY))
+        let towers = arena([100,100,76,90])
+        tracking.towers.update(towers,code:0,time:now.addingTimeInterval(-0.3))
+        tracking.towers.update(towers,code:0,time:now)
+        precondition(tracking.permitsTowerPressure("Miner",x:targetX,y:targetY))
+        precondition(!tracking.permitsTowerPressure("Knight",x:targetX,y:targetY))
+        precondition(!tracking.permitsTowerPressure("Miner",x:0.5,y:targetY))
+        tracking.observe(2,kinds:[0,2],at:now)
+        precondition(!tracking.permitsTowerPressure("Miner",x:targetX,y:targetY))
+        func scenario(_ deck:PracticeDeck, _ slots:[Int], _ amount:Int,
+                      lane:Int = 0, enemy:Int32 = 0, crowd:Bool = false) -> ArenaCue {
+            var state = PushPlan()
+            state.solo = true
+            state.weights = [:]
+            for tick in 0...6 {
+                let stamp = now.addingTimeInterval(Double(tick-6)*0.4)
+                state.observe(0,kinds:[0,0],at:stamp)
+                state.meter(amount,at:stamp)
+            }
+            if lane != 0 {
+                state.badgeCounts[lane-1] = crowd ? 4 : 1
+                let kinds: [Int32] = lane == 1 ? [enemy,0] : [0,enemy]
+                state.observe(lane | (crowd ? lane << 16 : 0),kinds:kinds,at:now)
+            }
+            let hand: [PracticeCard?] = slots.map { deck.cards[$0] }
+            let read = PracticeReading(features:[],hand:hand,elixir:amount,tip:nil)
+            let move = deck.cue(read,lanes:lane,threat:enemy,plan:state)
+            if move != .waiting {
+                precondition((1...4).contains(move.slot))
+                let card = deck.cards[slots[move.slot-1]]
+                precondition(card.name == move.name && card.cost <= amount)
+                precondition((0.1...0.9).contains(move.x) && (0.15...0.74).contains(move.y))
+            }
+            return move
+        }
+        let rush = scenario(cycle,[4,1,0,2],10)
+        let push = scenario(giant,[2,0,1,3],10)
+        precondition(rush.name == "Hog Rider" && push.name == "Giant" && rush.y < push.y)
+        for side in [1,2] {
+            let block = scenario(cycle,[2,0,1,4],3,lane:side,enemy:5)
+            let cover = scenario(cycle,[1,0,3,2],4,lane:side,enemy:1)
+            let arrows = scenario(giant,[1,2,0,7],3,lane:side,enemy:1,crowd:true)
+            let log = scenario(bait,[7,4,3,1],2,lane:side,enemy:3,crowd:true)
+            precondition(block.name == "Cannon" && cover.name == "Musketeer")
+            precondition(arrows.name == "Arrows" && log.name == "The Log")
+            for decision in [block,cover,arrows,log] {
+                precondition((decision.x < 0.5) == (side == 1))
+            }
+            precondition(scenario(bait,[7,4,3,1],2,lane:side,enemy:1,crowd:true) == .waiting)
+            precondition(scenario(cycle,[2,0,1,4],2,lane:side,enemy:5) == .waiting)
+        }
+        var checked = 0
+        for deck in [cycle,giant,bait] {
+            for mask in 0..<256 where mask.nonzeroBitCount == 4 {
+                let slots = deck.cards.indices.filter { mask & (1 << $0) != 0 }
+                for amount in [0,3,6,10] {
+                    _ = scenario(deck,slots,amount)
+                    _ = scenario(deck,slots,amount,lane:1,enemy:1)
+                    _ = scenario(deck,slots,amount,lane:2,enemy:2)
+                    checked += 3
+                }
+            }
+        }
+        precondition(checked == 2520)
+        print("PASS: custom deck decisions, mirrored counters and 2520 budget/slot checks")
+    }
+
     static func checkDefense() {
         var plan = PushPlan()
         var deck = PracticeDeck()
@@ -868,6 +959,7 @@ import CoreVideo
         precondition(refreshed.updatingPortraits(from: samples) == refreshed)
         print("PASS: full preset portrait refresh preserves taught samples")
         checkDefense()
+        checkAlternateDecks()
         var cycle = MatchLifecycle()
         let intro = Date()
         cycle.start(at:intro)

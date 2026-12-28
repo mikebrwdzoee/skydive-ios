@@ -175,9 +175,12 @@ import DeviceHubMedia
         let current = read.hand[slot]
         let target = tracker.placement(coach.previousCue,at:stamp,plan:coach.plan,amount:read.elixir)
         let lane = target.x < 0.5 ? 1 : 2
-        let name = current?.name.lowercased() ?? ""
-        let spell = name == "barbarian barrel" || name == "tornado"
-        // Only a fresh Rocket cue can point into the enemy half.
+        let name = PushPlan.baseName(current?.name ?? "")
+        let spell = ["barbarian barrel","tornado","the log","log","arrows","zap","giant snowball",
+                     "fireball","poison","royal delivery"].contains(name)
+        let pressure = target.location == "Tower pressure" && target == coach.previousCue &&
+            coach.plan.permitsTowerPressure(name,x:target.x,y:target.y)
+        // Validate the live aim independently of the selected portrait.
         let towerRocket = name == "rocket" && coach.plan.solo && target.location.hasPrefix("Rocket ") &&
             (0.15...0.28).contains(target.y) && coach.plan.danger == 0 &&
             (target.location == "Rocket low tower" ?
@@ -189,7 +192,7 @@ import DeviceHubMedia
         let rocket = towerRocket || siegeRocket
         let wanted = target.slot == slot+1 && current?.name == target.name &&
             (0.1...0.9).contains(target.x) &&
-            (rocket || (name != "rocket" && (0.48...0.74).contains(target.y) &&
+            (pressure || rocket || (name != "rocket" && (0.48...0.74).contains(target.y) &&
                         (spell ? coach.visibleLanes & lane != 0 : boundary)))
         let towerRoll = coach.plan.towerRoll == lane &&
             ((name == "barbarian barrel" && target.location.hasSuffix("tower roll")) ||
@@ -225,7 +228,7 @@ import DeviceHubMedia
             let replacement = target.slot - 1
             if raised == slot, boundary, replacement != slot, calibrated(replacement),
                read.hand.indices.contains(replacement), let unit = read.hand[replacement],
-               unit.name == target.name, read.elixir == 10, unit.cost <= read.elixir,
+               unit.name == target.name, read.playable(replacement), unit.cost <= read.elixir,
                target.location.hasSuffix(" interception"), coach.plan.close & lane != 0,
                valid() {
                 let point = deck.points[replacement]
@@ -258,4 +261,3 @@ import DeviceHubMedia
         return nil
     }
 }
-

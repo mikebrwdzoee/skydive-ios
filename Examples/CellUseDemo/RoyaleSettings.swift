@@ -7,6 +7,10 @@ struct RoyaleSettings: View {
     @AppStorage("practice.enabled") private var enabled = false
     @State private var rivalPoint: CGPoint?
     @State private var deck = PracticeDeck.load()
+    @State private var lineups = PracticeDeck.savedLineups()
+    @State private var lineupName = ""
+    @State private var lineupStatus = ""
+    @State private var pendingDeck: PracticeDeck?
     @State private var selection: PhotosPickerItem?
     @State private var movie: PracticeRecording?
     @State private var scan = false
@@ -53,6 +57,7 @@ struct RoyaleSettings: View {
                     status = "Layout applied. Check the markers below."
                 }
             }
+            lineupControls
             Section("Coaching") {
                 Picker("Focus",selection:$deck.intent) {
                     ForEach(1...3,id:\.self) { i in Text(PracticeDeck.roles[i]).tag(i) }
@@ -118,7 +123,7 @@ struct RoyaleSettings: View {
                     }
                 }.onDelete { deck.cards.remove(atOffsets:$0) }
             } header: { Text("Deck · \(deck.cards.count)/8") }
-              footer: { Text("Save each portrait once. Reuse the same name to update it, or swipe to delete. The app keeps color samples and labels on this phone. It doesn’t save the imported image.") }
+              footer: { Text("Start with a full-color portrait. Save the same name again to teach a gray or evolved portrait. Swipe to remove a card from the active deck. The app keeps color samples and labels on this phone. It doesn’t save the imported image.") }
         }
         .navigationTitle("Clash Royale practice")
         .navigationBarTitleDisplayMode(.inline)
@@ -130,13 +135,71 @@ struct RoyaleSettings: View {
         .onDisappear { scan = false; seeking = false; movie = nil; renderer = nil; seekID = UUID() }
     }
 
+    private var archiveName: String {
+        String(lineupName.trimmingCharacters(in:.whitespacesAndNewlines).prefix(32))
+    }
+
+    private var reusable: [PracticeCard] {
+        let pool = lineups.keys.sorted().flatMap { lineups[$0]?.cards ?? [] } + PracticeDeck.preset().cards
+        var names = Set(deck.cards.map { $0.name.lowercased() })
+        return pool.filter { names.insert($0.name.lowercased()).inserted }
+    }
+
+    private var lineupControls: some View {
+        Section {
+            TextField("New deck name",text:$lineupName)
+            Button("Save eight-card deck") {
+                var updated = lineups
+                updated[archiveName] = deck
+                if PracticeDeck.storeLineups(updated) {
+                    lineups = updated
+                    lineupStatus = "Saved " + archiveName
+                    lineupName = ""
+                }
+            }.disabled(!deck.completeLineup || archiveName.isEmpty || lineups[archiveName] != nil || lineups.count >= 12)
+            ForEach(lineups.keys.sorted(),id:\.self) { key in
+                Button("Load " + key) { pendingDeck = lineups[key] }
+            }.onDelete { offsets in
+                let keys = lineups.keys.sorted()
+                var updated = lineups
+                for i in offsets { updated.removeValue(forKey:keys[i]) }
+                if PracticeDeck.storeLineups(updated) { lineups = updated }
+            }
+            if deck.cards.count < 8 {
+                Menu("Add a known card") {
+                    ForEach(reusable) { card in
+                        Button(card.name) { deck.cards.append(card) }
+                    }
+                }
+            }
+            if !lineupStatus.isEmpty { Text(lineupStatus).font(.caption) }
+        } header: { Text("Saved decks · \(lineups.count)/12") }
+          footer: { Text("Save your current deck before switching. Swipe to delete a saved copy. Load before starting a session. Decks and portraits stay on this device.") }
+          .confirmationDialog("Replace the active deck and coaching settings?",isPresented:Binding(
+            get:{ pendingDeck != nil },set:{ if !$0 { pendingDeck = nil } }
+          ),titleVisibility:.visible,presenting:pendingDeck) { saved in
+              Button("Load deck") {
+                  let currentPoints = deck.points
+                  let fast = deck.fast
+                  deck = saved.updatingPortraits(from:PracticeDeck.preset().cards)
+                  deck.points = currentPoints
+                  deck.fast = fast
+                  name = ""
+                  lineupStatus = "Loaded " + deck.cards.map { $0.name }.joined(separator:", ")
+              }
+              Button("Cancel",role:.cancel) {}
+          }
+    }
+
     private var cleanName: String { String(name.trimmingCharacters(in:.whitespacesAndNewlines).prefix(24)) }
     private var existing: Int? { deck.cards.firstIndex { $0.name.caseInsensitiveCompare(cleanName) == .orderedSame } }
 
     private func learn(_ feature: [UInt8]) {
         let card = PracticeCard(name:cleanName,cost:cost,role:role,feature:feature)
-        if let index = existing { deck.cards[index] = card }
-        else if deck.cards.count < 8 { deck.cards.append(card) }
+        guard deck.teach(card) else {
+            status = "Use a clear, unique color portrait first. Check the selected marker."
+            return
+        }
         status = "Saved \(card.name)."
         name = ""
     }

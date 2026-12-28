@@ -31,16 +31,80 @@ struct PracticeDeck: Codable, Equatable, Sendable {
         + [CGPoint(x:0.22,y:0.94), CGPoint(x:0.95,y:0.94)]
     var cards = [PracticeCard]()
 
+    private var validDeck: Bool {
+        points.count == 6 && cards.count <= 8 &&
+        points.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) } &&
+        cards.allSatisfy { $0.feature.count == 144 && (1...10).contains($0.cost) &&
+            Self.roles.indices.contains($0.role) && !$0.name.isEmpty && $0.name.count <= 24 } &&
+        (0...10).contains(reserve) && (1...3).contains(intent)
+    }
+
     static func load() -> Self {
         guard let data = UserDefaults.standard.data(forKey:key),
               let deck = try? JSONDecoder().decode(Self.self,from:data),
-              deck.points.count == 6, deck.cards.count <= 8,
-              deck.points.allSatisfy({ (0...1).contains($0.x) && (0...1).contains($0.y) }),
-              deck.cards.allSatisfy({ $0.feature.count == 144 && (1...10).contains($0.cost) &&
-                  roles.indices.contains($0.role) && !$0.name.isEmpty && $0.name.count <= 24 }),
-              (0...10).contains(deck.reserve), (1...3).contains(deck.intent) else { return Self.preset() }
+              deck.validDeck else { return Self.preset() }
         if deck.cards.isEmpty && deck.points == Self().points { return Self.preset() }
         return deck.updatingPortraits(from: Self.preset().cards)
+    }
+
+    var completeLineup: Bool {
+        validDeck && cards.count == 8 && Set(cards.map { $0.name.lowercased() }).count == 8 &&
+        Set(cards.map { $0.id }).count == 8 && Set(cards.map { $0.feature }).count == 8
+    }
+
+    private static let lineupKey = "practice.lineups.v1"
+    static func savedLineups() -> [String:PracticeDeck] {
+        guard let data = UserDefaults.standard.data(forKey:lineupKey),
+              let decks = try? JSONDecoder().decode([String:PracticeDeck].self,from:data) else { return [:] }
+        return decks.filter { !$0.key.isEmpty && $0.value.completeLineup }
+    }
+
+    static func storeLineups(_ decks:[String:PracticeDeck]) -> Bool {
+        guard decks.count <= 12, decks.allSatisfy({ !$0.key.isEmpty && $0.key.count <= 32 && $0.value.completeLineup }),
+              let data = try? JSONEncoder().encode(decks) else { return false }
+        UserDefaults.standard.set(data,forKey:lineupKey)
+        return true
+    }
+
+    static func dimPortrait(_ feature:[UInt8]) -> Bool {
+        guard feature.count == 144 else { return true }
+        return stride(from:0,to:144,by:3).reduce(0) {
+            $0 + abs(Int(feature[$1])-Int(feature[$1+2]))
+        } <= 480
+    }
+
+    // Teach the same card in color, evolved or dimmed without changing its
+    // identity. A gray example cannot establish an actionable primary portrait.
+    mutating func teach(_ card:PracticeCard) -> Bool {
+        guard card.feature.count == 144, !card.name.isEmpty, card.name.count <= 24,
+              Self.roles.indices.contains(card.role), (1...10).contains(card.cost),
+              !cards.contains(where:{ $0.name.lowercased() != card.name.lowercased() &&
+                  ($0.feature == card.feature || $0.alternate == card.feature || $0.dimmed == card.feature) })
+        else { return false }
+        let gray = Self.dimPortrait(card.feature)
+        guard let i = cards.firstIndex(where:{ $0.name.lowercased() == card.name.lowercased() }) else {
+            guard cards.count < 8, !gray else { return false }
+            cards.append(card)
+            return true
+        }
+        var unit = cards[i]
+        if gray {
+            var forms = unit.dimmedForms ?? []
+            if let old = unit.dimmed, old != card.feature { forms.insert(old,at:0) }
+            forms.removeAll { $0 == card.feature }
+            unit.dimmedForms = Array(forms.prefix(4))
+            unit.dimmed = card.feature
+        } else {
+            if unit.feature != card.feature {
+                if Self.dimPortrait(unit.feature) { unit.dimmed = unit.feature }
+                else { unit.alternate = unit.feature }
+                unit.feature = card.feature
+            }
+            unit.role = card.role
+            unit.cost = card.cost
+        }
+        cards[i] = unit
+        return true
     }
 
     func updatingPortraits(from defaults: [PracticeCard]) -> Self {
@@ -196,10 +260,7 @@ struct PracticeReading {
     func playable(_ slot:Int) -> Bool {
         guard hand.indices.contains(slot), let card = hand[slot], card.cost <= elixir,
               features.indices.contains(slot), features[slot].count == 144 else { return false }
-        let ref = features[slot]
-        return stride(from:0,to:144,by:3).reduce(0) {
-            $0 + abs(Int(ref[$1])-Int(ref[$1+2]))
-        } > 480
+        return !PracticeDeck.dimPortrait(features[slot])
     }
     var labels:String {
         hand.indices.map { i -> String in

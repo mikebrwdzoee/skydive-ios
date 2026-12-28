@@ -144,6 +144,14 @@ struct PushPlan {
         let form = ["evo","evolved","evolution","hero","gold","golden-form"]
         return name.lowercased().split(separator:" ").filter { !form.contains(String($0)) }.joined(separator:" ")
     }
+    func permitsTowerPressure(_ name:String, x:Double, y:Double) -> Bool {
+        guard solo, towerRoll == 0, danger == 0, lane == 0,
+              ["miner","goblin barrel","goblin drill"].contains(Self.baseName(name)),
+              abs(y - 383.0/1536) < 0.001 else { return false }
+        let side = x < 0.5 ? 1 : 2
+        let center: Double = side == 1 ? 150 : 559
+        return abs(x - center/709) < 0.001 && towers.visibleEnemy(side)
+    }
     static func classify(_ name:String) -> Int32 {
         let n = baseName(name)
         if ["skeletons","skeleton"].contains(n) && name.lowercased().contains("evo") { return evoSkeletons }
@@ -391,7 +399,7 @@ struct PushPlan {
         fullSince = nil
         decisions.insert(context)
         let now = Date()
-        let card = name.lowercased()
+        let card = Self.baseName(name)
         // Once a deployment is confirmed against a deep opposite push,
         // the old rear tank no longer owns the next support decision.
         if solo && supporting && context.hasPrefix("defense-") && lane != frontLane &&
@@ -411,13 +419,17 @@ struct PushPlan {
             pumpLane = lane
             pumpUntil = now.addingTimeInterval(60)
         }
-        if card.contains("golem") || card.contains("giant") ||
+        // Exact names keep Giant Snowball out of troop tracking and
+        // distinguish a two-elixir Ice Golem from a full rear push.
+        let heavy = ["golem","giant","goblin giant","electro giant","royal giant","rune giant",
+                     "lava hound","pekka","p.e.k.k.a","mega knight","giant skeleton","elixir golem"].contains(card)
+        if heavy || (!supporting && ["ice golem","valkyrie","battle ram","ram rider","hog rider","prince","dark prince"].contains(card)) ||
             (!supporting && (card == "monk" || card.contains("lumber") || card.contains("knight") || card.contains("barbarian barrel"))) {
             frontSince = now
             frontLane = lane
         }
-        if card.contains("golem") {
-            pushUntil = now.addingTimeInterval(23)
+        if heavy && !context.hasPrefix("defense-") {
+            pushUntil = now.addingTimeInterval(card == "golem" || card == "lava hound" ? 23 : 14)
             lastLane = lane
             supportCount = 0
         } else if context.hasPrefix("support-") {

@@ -68,6 +68,15 @@ extension PracticeDeck {
                                 location:finish == 0 ? "Rocket tower and support" : "Rocket low tower")
             }
         }
+        if plan.solo && self.cards.count == 8 &&
+            self.cards.contains(where: { !Self.tunedLineup.contains(PushPlan.baseName($0.name)) }) {
+            let hogPull = defense && threat == 5 && reading.hand.contains(where: {
+                $0?.name.lowercased() == "tornado" && reading.elixir >= 3
+            }) && !plan.towers.kingAtRisk
+            if !hogPull {
+                return customCue(reading,lanes:lanes,threat:threat,anticipated:anticipated,plan:plan)
+            }
+        }
         // Escort a confirmed rear Golem before it outruns support. The
         // inner offset leaves the defender in reach of the exposed lane.
         if plan.solo && !defense && plan.supporting && plan.supportCount == 0 &&
@@ -490,6 +499,147 @@ extension PracticeDeck {
             point = (right ? 559 : 150,770,lane + " bridge, near side")
         }
         return ArenaCue(slot:index+1,name:card.name,x:point.0/709,y:point.1/1536,location:point.2)
+    }
+}
+
+private extension PracticeDeck {
+    // Keep the replay-tuned lineup on its own planner. For other configured
+    // decks, score the visible hand by what can actually engage this lane.
+    static let tunedLineup: Set<String> = [
+        "golem","electro dragon","archers","monk","lumberjack","rocket","tornado","elixir collector"
+    ]
+    static let airDefenders: Set<String> = [
+        "archers","musketeer","wizard","witch","mother witch","hunter","firecracker","magic archer",
+        "ice wizard","electro wizard","executioner","flying machine","little prince","archer queen",
+        "spear goblins","goblin gang","dart goblin","minions","minion horde","bats","phoenix",
+        "electro dragon","baby dragon","inferno dragon","skeleton dragons","mega minion","zappies",
+        "rascals","three musketeers","tesla","inferno tower","electro spirit","ice spirit","fire spirit"
+    ]
+    static let splashDefenders: Set<String> = [
+        "baby dragon","wizard","executioner","witch","firecracker","ice wizard","electro dragon",
+        "skeleton dragons","bomber","valkyrie","dark prince","mega knight","bowler","bomb tower",
+        "skeleton king","royal ghost","goblin demolisher","fire spirit","electro spirit"
+    ]
+    static let bridgeAttackers: Set<String> = [
+        "hog rider","royal hogs","battle ram","ram rider","wall breakers","skeleton barrel",
+        "balloon","royal giant","suspicious bush"
+    ]
+    static let rearTanks: Set<String> = [
+        "golem","giant","lava hound","electro giant","goblin giant","rune giant","elixir golem"
+    ]
+
+    func customCue(_ reading:PracticeReading, lanes:Int, threat:Int32, anticipated:Int32,
+                   plan:PushPlan) -> ArenaCue {
+        let defense = lanes != 0 || plan.lane != 0
+        let counter = plan.counter && (1...2).contains(plan.lastLane)
+        let attack = counter ? plan.lastLane : (plan.hasFront ? plan.frontLane : plan.towers.pressure)
+        let side = defense ? plan.defenseSide(lanes) : attack
+        guard (1...2).contains(side), plan.towerRoll == 0 else { return .waiting }
+        let i = side - 1
+        let crowd = plan.groups & side != 0 || plan.badgeCounts[i] >= 3 || threat == 3 || threat == PushPlan.evoSkeletons
+        let air = threat == 1
+        let urgent = plan.deep & side != 0
+        let tank = threat == 2 || threat == 5
+        let amount = reading.elixir
+        if defense {
+            guard plan.covered[i] <= Date(), !plan.ignoreContact(i),
+                  ![PushPlan.skeletons,PushPlan.collector,PushPlan.tesla,PushPlan.spell,PushPlan.building].contains(threat)
+            else { return .waiting }
+            if threat == PushPlan.spirit && !crowd { return .waiting }
+        } else {
+            guard (plan.quiet || plan.startTime == nil || amount == 10 || plan.hasFront),
+                  (plan.far == 0 || amount == 10), !plan.hasFront || plan.frontAge >= 2 else { return .waiting }
+        }
+        var best = Int.min
+        var result = ArenaCue.waiting
+        for (slot,entry) in reading.hand.enumerated() {
+            guard let card = entry, card.cost > 0, card.cost <= amount else { continue }
+            let n = PushPlan.baseName(card.name)
+            let kind = PushPlan.classify(n)
+            let ranged = Self.airDefenders.contains(n) || ["bowler","bomber","sparky","cannon cart"].contains(n)
+            let building = kind == PushPlan.building || kind == PushPlan.tesla || kind == PushPlan.xbow
+            let bridge = Self.bridgeAttackers.contains(n)
+            let heavy = Self.rearTanks.contains(n)
+            let direct = ["miner","goblin barrel","goblin drill"].contains(n)
+            let remaining = amount - card.cost
+            func consider(_ priority:Int, _ leftX:Double, _ y:Double, _ label:String) {
+                let score = priority - card.cost + (card.role == (defense ? 1 : 2) ? 2 : 0)
+                guard score > best else { return }
+                best = score
+                result = ArenaCue(slot:slot+1,name:card.name,x:(side == 1 ? leftX : 709-leftX)/709,
+                                  y:y/1536,location:label)
+            }
+            if defense {
+                if kind == PushPlan.spell || n == "log" {
+                    guard crowd || (urgent && (threat == PushPlan.witch || threat == PushPlan.ranged)) else { continue }
+                    switch n {
+                    case "the log","log","barbarian barrel":
+                        if !air { consider(158,155,urgent ? 1015 : 921,"Roll into ground swarm") }
+                    case "arrows","zap","giant snowball","fireball","poison","royal delivery","tornado":
+                        if n == "tornado" && plan.expectBait && !urgent { continue }
+                        let priority = n == "arrows" ? 156 : (n == "tornado" ? 93 : 147)
+                        consider(priority,n == "tornado" ? 259 : 158,urgent ? 910 : 800,"Defensive spell")
+                    default: break
+                    }
+                    continue
+                }
+                if air && !Self.airDefenders.contains(n) { continue }
+                if building {
+                    guard !urgent, tank || air || crowd || threat == 0 else { continue }
+                    let priority = tank ? 161 : (air ? 129 : 101)
+                    consider(priority,303,844,"Center pull")
+                    continue
+                }
+                guard kind != 0, kind != PushPlan.collector, !heavy, !bridge, !direct,
+                      n != "graveyard", n != "mirror" else { continue }
+                let killer = ["mini p.e.k.k.a","p.e.k.k.a","hunter","inferno dragon","prince","skeleton army","guards","lumberjack"].contains(n)
+                var priority = ranged ? 105 : 102
+                if tank && killer { priority = 144 }
+                if crowd && Self.splashDefenders.contains(n) { priority = 142 }
+                if air && !crowd && ["musketeer","hunter","inferno dragon","archer queen"].contains(n) { priority = 148 }
+                if threat == PushPlan.xbow && !ranged { priority = 145 }
+                if lanes == 3 && !urgent && remaining < 3 { priority -= 28 }
+                if reading.evolved & (1 << slot) != 0 { priority += 4 }
+                let back = ranged && n != "hunter" && threat != PushPlan.xbow
+                consider(priority,back ? 245 : 192,back ? (urgent ? 978 : 925) : (urgent ? 870 : 791),
+                         back ? "Ranged cover" : "Intercept")
+                continue
+            }
+            let buffer = plan.expectAir || anticipated == 1 ? 4 : max(2,min(5,reserve))
+            if plan.far != 0 && (bridge || heavy || direct || building || card.cost > 4) { continue }
+            if direct {
+                if remaining >= buffer && plan.towers.visibleEnemy(side) && (counter || plan.hasFront || amount >= 9) {
+                    consider(151,150,383,"Tower pressure")
+                }
+            } else if bridge {
+                if remaining >= buffer && (counter || plan.hasFront || amount >= 9) {
+                    consider(155,154,765,"Bridge pressure")
+                }
+            } else if heavy {
+                if amount == 10 && !plan.hasFront && !plan.towers.kingAtRisk && !plan.towers.critical &&
+                    (!plan.expectAir || remaining >= buffer) {
+                    consider(147,166,1108,"Rear tank")
+                }
+            } else if kind == PushPlan.xbow {
+                if amount == 10 && !plan.towers.critical && !plan.towers.kingAtRisk {
+                    consider(137,194,781,"Siege pressure")
+                }
+            } else if kind == PushPlan.collector {
+                if amount == 10 && plan.quiet && plan.towers.canPump && !plan.punishPump &&
+                    !plan.late && !plan.towers.behind && plan.pumpUntil <= Date() && !counter {
+                    consider(120,152,1097,"Rear economy")
+                }
+            } else if !building && kind != 0 && kind != PushPlan.spell && n != "graveyard" &&
+                        n != "mirror" && n != "log" && remaining >= buffer {
+                if plan.hasFront || counter {
+                    consider(ranged ? 131 : 114,ranged ? 226 : 165,plan.frontAge < 5 ? 1060 : 833,"Support push")
+                } else if amount >= 9 {
+                    let cycle = card.cost <= 2 || card.role == 3
+                    consider(cycle ? 117 : 102,cycle ? 265 : 175,1107,"Rear cycle")
+                }
+            }
+        }
+        return result
     }
 }
 
