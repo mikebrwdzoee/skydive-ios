@@ -78,7 +78,8 @@ extension PracticeDeck {
             let value = PushPlan.rocketValue(plan.towerTarget)
             let pump = finish == 0 ? plan.rearPump : nil
             let protected = plan.expectBait || plan.expectSiege || plan.towers.exposed != 0
-            let reserve = clearPath ? 0 : (protected ? 3 : (witch && witchOnly ? 1 : (value >= 5 ? 2 : 3)))
+            let isolatedWitch = witch && witchOnly && !protected && plan.far == 0 && !plan.expectAir
+            let reserve = (clearPath || isolatedWitch) ? 0 : (protected ? 3 : (witch && witchOnly ? 1 : (value >= 5 ? 2 : 3)))
             if finish != 0 || (!plan.towers.critical && plan.towerRoll == 0 &&
                 reading.elixir >= card.cost+reserve && plan.towers.visibleEnemy(lane) &&
                 otherClear && (!plan.expectAir || airCover(after:card))) {
@@ -171,7 +172,7 @@ extension PracticeDeck {
         if defense && plan.covered[side-1] > Date() { return .waiting }
         // A moving pair can lose both health bars under the deployment
         // overlay. Require sustained travel before covering the lane.
-        if plan.solo && defense && threat == 0 && plan.stalledAtTen &&
+        if plan.solo && defense && threat == 0 && reading.elixir == 10 && plan.nearCap &&
             plan.close & side != 0 && plan.crossingPair & side != 0 && roll == 0 {
             for name in ["archers","electro dragon","monk","lumberjack"] {
                 guard let slot = cards.firstIndex(where:{ $0?.name.lowercased() == name }),
