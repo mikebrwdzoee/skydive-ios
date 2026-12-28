@@ -497,6 +497,15 @@ import CoreVideo
                 transition.played(reply.name,lane:side,context:"counter-test")
                 precondition(!transition.counter && transition.defender.isEmpty)
             }
+            var escortPlan = PushPlan()
+            escortPlan.solo = true
+            escortPlan.played("Golem",lane:side,context:"open-golem")
+            escortPlan.frontSince = now.addingTimeInterval(-12)
+            let recorded = PracticeReading(features:[],hand:[rocket,electro,pump,spell],elixir:10,tip:nil)
+            let support = deck.cue(recorded,lanes:0,plan:escortPlan)
+            precondition(support.slot == 2 && (support.x < 0.5) == (side == 1))
+            let divert = deck.cue(recorded,lanes:3-side,threat:1,plan:escortPlan)
+            precondition(!divert.location.hasSuffix("Golem escort"))
             var urgentPlan = PushPlan()
             urgentPlan.solo = true
             urgentPlan.badgeCounts = [4,4]

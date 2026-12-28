@@ -51,6 +51,20 @@ extension PracticeDeck {
                                 location:finish == 0 ? "Rocket tower and support" : "Rocket low tower")
             }
         }
+        // Escort a confirmed rear Golem before it outruns support. The
+        // inner offset leaves the defender in reach of the exposed lane.
+        if plan.solo && !defense && plan.supporting && plan.supportCount == 0 &&
+            (6...16).contains(plan.frontAge) && plan.towerRoll == 0 &&
+            !plan.towers.kingAtRisk && (1...2).contains(plan.frontLane) &&
+            plan.far & (3-plan.frontLane) == 0 && anticipated == 0 &&
+            reading.hand.contains(where: { $0?.name.lowercased() == "tornado" }),
+           let i = reading.hand.firstIndex(where: { $0?.name.lowercased() == "electro dragon" }),
+           let card = reading.hand[i], reading.elixir >= card.cost + 3 {
+            let left = plan.frontLane == 1
+            let y: Double = plan.frontAge < 9 ? 1020 : (plan.frontAge < 13 ? 925 : 823)
+            return ArenaCue(slot:i+1,name:card.name,x:(left ? 235.0 : 474.0)/709,y:y/1536,
+                            location:left ? "Left Golem escort" : "Right Golem escort")
+        }
         // Reserve elixir while a distant unit is still on the opponent's side.
         let capped = plan.nearCap && reading.elixir >= 9
         if !defense && plan.far != 0 && !capped { return .waiting }
@@ -102,7 +116,7 @@ extension PracticeDeck {
                       let unit = cards[i], unit.cost <= reading.elixir else { continue }
                 let ranged = name == "archers" || name == "electro dragon"
                 let x: Double = left ? (ranged ? 290 : 230) : (ranged ? 419 : 479)
-                return ArenaCue(slot:i+1,name:unit.name,x:x/709,y:(ranged ? 928.0 : 830.0)/1536,
+                return ArenaCue(slot:i+1,name:unit.name,x:x/709,y:(ranged && plan.deep & side == 0 ? 928.0 : 830.0)/1536,
                                 location:left ? "Left interception" : "Right interception")
             }
             if plan.stalledAtTen && cards.count == 4 &&
