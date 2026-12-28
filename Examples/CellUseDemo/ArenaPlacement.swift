@@ -49,17 +49,6 @@ extension PracticeDeck {
         let lanes = (lanes & 3) | plan.danger
         let defense = lanes != 0 || plan.lane != 0
         if defense && threat == PushPlan.iceGolem { return .waiting }
-        if !defense && plan.passive != 0 {
-            // Leave the lone Ice Golem to the tower. At the cap, split
-            // cheap cover for either follow-up instead of committing Monk.
-            if plan.solo && plan.stalledAtTen && reading.elixir == 10 && roll == 0 &&
-                !plan.hasFront && !plan.towers.kingAtRisk && plan.towers.exposed == 0,
-               let i = reading.hand.firstIndex(where: { $0?.name.lowercased() == "archers" }),
-               let card = reading.hand[i], card.cost <= reading.elixir {
-                return ArenaCue(slot:i+1,name:card.name,x:354.0/709,y:1130.0/1536,location:"Split Archers behind King")
-            }
-            return .waiting
-        }
         // Only count a different, playable card as cover after spending.
         func airCover(after card:PracticeCard) -> Bool {
             reading.hand.contains { entry in
@@ -70,7 +59,8 @@ extension PracticeDeck {
             }
         }
         let witchOnly = plan.clearWitchShot && lanes & ~plan.danger & (3-plan.rocketLane) == 0 && plan.towers.rocketFinish == 0
-        if plan.solo && (!defense || witchOnly) && !plan.towers.kingAtRisk,
+        if plan.solo && (!defense || witchOnly),
+           plan.passive == 0 || plan.towers.rocketFinish != 0, !plan.towers.kingAtRisk,
            let slot = reading.hand.firstIndex(where:{ $0?.name.lowercased() == "rocket" }),
            let card = reading.hand[slot], reading.elixir >= card.cost {
             let finish = plan.towers.rocketFinish
@@ -105,6 +95,17 @@ extension PracticeDeck {
                 return ArenaCue(slot:slot+1,name:card.name,x:x/709,y:y/1536,
                                 location:finish == 0 ? "Rocket tower and support" : "Rocket low tower")
             }
+        }
+        if !defense && plan.passive != 0 {
+            // Leave the lone Ice Golem to the tower. At the cap, split
+            // cheap cover for either follow-up instead of committing Monk.
+            if plan.solo && plan.stalledAtTen && reading.elixir == 10 && roll == 0 &&
+                !plan.hasFront && !plan.towers.kingAtRisk && plan.towers.exposed == 0,
+               let i = reading.hand.firstIndex(where: { $0?.name.lowercased() == "archers" }),
+               let card = reading.hand[i], card.cost <= reading.elixir {
+                return ArenaCue(slot:i+1,name:card.name,x:354.0/709,y:1130.0/1536,location:"Split Archers behind King")
+            }
+            return .waiting
         }
         if plan.solo && self.cards.count == 8 &&
             self.cards.contains(where: { !Self.tunedLineup.contains(PushPlan.baseName($0.name)) }) {
