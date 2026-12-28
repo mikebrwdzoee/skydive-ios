@@ -41,12 +41,18 @@ extension PracticeDeck {
             // center line must not cancel a tower shot or authorize one alone.
             let witch = finish == 0 && plan.witchAtTower && (1...2).contains(lane)
             let otherClear = plan.far & (3 ^ lane) == 0 || (witch && plan.distantOnly(3-lane))
-            let reserve = witch && !plan.expectBait ? 2 : 3
+            let sparky = finish == 0 && plan.sparkyAtTower && (1...2).contains(lane)
+            // Spend the last six only for a confirmed equal-cost target
+            // on the tower defending an active same-lane Golem.
+            let clearPath = sparky && plan.supporting && plan.frontLane == lane &&
+                (5...18).contains(plan.frontAge) && plan.towers.exposed == 0 &&
+                !plan.expectAir && !plan.expectSiege && !plan.expectBait
+            let reserve = clearPath ? 0 : (witch && !plan.expectBait ? 2 : 3)
             if finish != 0 || (!plan.towers.critical && plan.towerRoll == 0 &&
                 reading.elixir >= card.cost+reserve && plan.towers.visibleEnemy(lane) &&
                 otherClear && (!plan.expectAir || airCover(after:card))) {
-                let x = witch ? (lane == 1 ? 197.0 : 512.0) : (lane == 3 ? 354.0 : (lane == 1 ? 150.0 : 559.0))
-                let y = witch ? 419.0 : (lane == 3 ? 259.0 : (finish == 0 ? 402.0 : 383.0))
+                let x = (witch || sparky) ? (lane == 1 ? 197.0 : 512.0) : (lane == 3 ? 354.0 : (lane == 1 ? 150.0 : 559.0))
+                let y = (witch || sparky) ? 419.0 : (lane == 3 ? 259.0 : (finish == 0 ? 402.0 : 383.0))
                 return ArenaCue(slot:slot+1,name:card.name,x:x/709,y:y/1536,
                                 location:finish == 0 ? "Rocket tower and support" : "Rocket low tower")
             }

@@ -92,6 +92,7 @@ struct PushPlan {
     var freshHog = 0
     var rocketLane = 0
     var witchAtTower = false
+    var sparkyAtTower = false
     func distantOnly(_ lane:Int) -> Bool {
         (1...2).contains(lane) && heights[lane-1] < 295 && types[lane-1] == 0 &&
             badgeCounts[lane-1] == 0 && rushing & lane == 0

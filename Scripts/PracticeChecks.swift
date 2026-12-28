@@ -440,6 +440,19 @@ import CoreVideo
             precondition(shot.slot == 1 && (shot.x > 0.5) == (side == 2) && shot.y < 0.28)
             precondition(deck.cue(hand,lanes:3-side,plan:window).name != "Rocket")
             window.witchAtTower = false
+            var spark = plan
+            spark.far = side
+            spark.rocketLane = side
+            spark.sparkyAtTower = true
+            let six = PracticeReading(features:[],hand:[rocket,monk,electro,spell],elixir:6,tip:nil)
+            precondition(deck.cue(six,lanes:0,plan:spark).name != "Rocket")
+            spark.played("Golem",lane:side,context:"open-golem")
+            spark.frontSince = now.addingTimeInterval(-11)
+            let hit = deck.cue(six,lanes:0,plan:spark)
+            precondition(hit.slot == 1 && (hit.x < 0.5) == (side == 1))
+            precondition(deck.cue(six,lanes:3-side,plan:spark).name != "Rocket")
+            spark.sparkyAtTower = false
+            precondition(deck.cue(six,lanes:0,plan:spark).name != "Rocket")
             window.rocketLane = 0
             precondition(deck.cue(hand,lanes:0,plan:window).name != "Rocket")
         }
