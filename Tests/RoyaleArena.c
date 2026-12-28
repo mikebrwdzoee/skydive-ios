@@ -254,7 +254,34 @@ static void check_bridge(void){
  memset(img,0,sizeof img);
  puts("PASS: five bridge placements tied to matching targets, off-target contacts excluded");
 }
+static void check_rider(void){
+ const uint8_t *p=&img[0][0][0];
+ uint8_t bank[288],hits[2],roles[2]={ROYALE_RIDER,ROYALE_RIDER};
+ int32_t rider[4],details[4],counts[2];
+ for(int lane=0;lane<2;lane++){
+  int x=lane?603:117;
+  int y=615;
+  memset(img,0,sizeof img);
+  level(x,y);
+  level(lane?550:170,815); // A different troop is already near the tower.
+  for(int j=15;j<88;j++)for(int k=-34;k<35;k++)
+   for(int ch=0;ch<3;ch++)img[y+j][x+k][ch]=((k+36)/9+j/10)%2*180+40;
+  assert(royale_sample(p,W,H,W*4,(double)x/W,(y+.06*W)/H,.08,bank));
+  memcpy(bank+144,bank,144);
+  roles[1]=ROYALE_RIDER;
+  royale_scan_lanes(p,W,H,W*4,bank,2,counts,details,hits,NULL,roles,rider);
+  assert(hits[0]==(1<<lane) && !hits[1]);
+  assert(details[lane]>500 && rider[lane]>385 && rider[lane]<405);
+  assert(abs(rider[2+lane]-x*1000/W)<12 && !rider[1-lane] && !rider[3-lane]);
+  roles[1]=ROYALE_ICE_GOLEM;
+  royale_scan_lanes(p,W,H,W*4,bank,2,counts,details,hits,NULL,roles,rider);
+  assert(!hits[0] && !hits[1] && !rider[0] && !rider[1]);
+ }
+ memset(img,0,sizeof img);
+ puts("PASS: both rider paths, separate lead badge, same-card variants and cross-card ambiguity");
+}
 int main(){
+ check_rider();
  check_bridge();
  flight();
  test_deck();

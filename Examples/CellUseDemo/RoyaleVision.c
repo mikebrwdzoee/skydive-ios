@@ -33,12 +33,20 @@ bool royale_sample(const uint8_t *p,int w,int h,int s,double x,double y,double s
 
 // Score texture after compensating for some of the darkening caused by dimmed cards.
 // Penalize large exposure changes. An unrelated or uniform portrait still fails.
-static int distance(const uint8_t *a,const uint8_t *b) {
+typedef struct { int mean, deviation; } Exposure;
+
+static Exposure exposure(const uint8_t *a) {
     const int n=ROYALE_FEATURE_COUNT;
-    int ma=0, mb=0, da=0, db=0;
-    for (int i=0;i<n;i++) { ma+=a[i]; mb+=b[i]; }
-    ma/=n; mb/=n;
-    for (int i=0;i<n;i++) { da+=abs(a[i]-ma); db+=abs(b[i]-mb); }
+    int mean=0, deviation=0;
+    for(int i=0;i<n;i++) mean+=a[i];
+    mean/=n;
+    for(int i=0;i<n;i++) deviation+=abs(a[i]-mean);
+    return (Exposure){mean,deviation};
+}
+
+static int adjusted_distance(const uint8_t *a,Exposure ea,const uint8_t *b,Exposure eb) {
+    const int n=ROYALE_FEATURE_COUNT;
+    int ma=ea.mean, mb=eb.mean, da=ea.deviation, db=eb.deviation;
     if (da<6*n || db<6*n) return 1000000;
     int gain=256*da/db;
     if (gain<144) gain=144;
@@ -46,6 +54,10 @@ static int distance(const uint8_t *a,const uint8_t *b) {
     int error=0;
     for (int i=0;i<n;i++) error+=abs((a[i]-ma)-(b[i]-mb)*gain/256);
     return error+n*abs(ma-mb)/5+n*abs(256-gain)/48;
+}
+
+static int distance(const uint8_t *a,const uint8_t *b) {
+    return adjusted_distance(a,exposure(a),b,exposure(b));
 }
 
 static int winner(const int *scores,int count) {
@@ -248,19 +260,45 @@ static bool rails(const uint8_t *q,int s,int d) {
     return top>=6 && bottom>=6 && ink>=12 && edges>=2;
 }
 
-static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t *bank,int count,uint8_t *matches) {
+static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t *bank,int count,uint8_t *matches,
+                    const Exposure *refs,const uint8_t *families,int32_t *rider) {
     int scores[ROYALE_MAX_RIVALS];
     for(int k=0;k<count;k++) scores[k]=1000000;
     for(int j=12;j<=24;j++) for(int i=-3;i<=3;i++) {
         uint8_t patch[ROYALE_FEATURE_COUNT];
         if(!royale_sample(p,w,h,s,(double)x/w+i*.004,(y+j*w/300.0)/h,.08,patch)) continue;
+        Exposure sample=exposure(patch);
         for(int k=0;k<count;k++){
-            int d=distance(patch,bank+k*ROYALE_FEATURE_COUNT);
+            int d=adjusted_distance(patch,sample,bank+k*ROYALE_FEATURE_COUNT,refs[k]);
             if(d<scores[k]) scores[k]=d;
         }
     }
+    // Two similar poses of the same troop used to veto each other.
+    // Retain the best score in the first slot for stable frame-to-frame IDs.
+    if(families) {
+        int first[ROYALE_MUSKETEER+1]={0};
+        for(int k=0;k<count;k++) {
+            int id=families[k];
+            if(!id || id>ROYALE_MUSKETEER) continue;
+            if(!first[id]) { first[id]=k+1; continue; }
+            int i=first[id]-1;
+            if(scores[k]<scores[i]) scores[i]=scores[k];
+            scores[k]=1000000;
+        }
+    }
     int best=winner(scores,count);
-    if(best<0 || scores[best]>=15*ROYALE_FEATURE_COUNT) return -1;
+    if(best<0) return -1;
+    int family=families ? families[best] : 0;
+    int py=y*1000/h, px=x*1000/w, edgeX=px<500 ? px : 1000-px;
+    // The broader threshold applies only to mobile units in a lane.
+    // Keep the strict score at towers and for every spell-value target.
+    int laneUnit=family>=ROYALE_RIDER && family<=ROYALE_MUSKETEER &&
+                 py>=260 && py<=565 && edgeX>=70 && edgeX<=330;
+    if(scores[best]>=(laneUnit ? 21 : 15)*ROYALE_FEATURE_COUNT) return -1;
+    if(rider && family==ROYALE_RIDER && laneUnit) {
+        int i=x<w/2 ? 0 : 1;
+        if(py>rider[i]) { rider[i]=py; rider[i+2]=px; }
+    }
     if(matches) {
         int lane=x<w/2 ? 1 : 2;
         matches[best]|=lane;
@@ -333,11 +371,20 @@ int royale_scan(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count
 }
 
 int royale_scan_bridge(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count,int32_t *perLane,int32_t *details,uint8_t *matches,uint8_t *bridge) {
+    return royale_scan_lanes(p,w,h,s,bank,count,perLane,details,matches,bridge,NULL,NULL);
+}
+
+int royale_scan_lanes(const uint8_t *p,int w,int h,int s,const uint8_t *bank,int count,int32_t *perLane,int32_t *details,
+                      uint8_t *matches,uint8_t *bridge,const uint8_t *families,int32_t *rider) {
+    if(rider) memset(rider,0,4*sizeof(*rider));
     if(details) {details[0]=details[1]=0;details[2]=details[3]=-1;}
     if (perLane) perLane[0]=perLane[1]=0;
     if (!valid(p,w,h,s) || count<0 || count>(matches?ROYALE_MAX_RIVALS:16) || (count && !bank)) return 0;
     if(matches) for(int k=0;k<count;k++) matches[k]=0;
     if(bridge) for(int k=0;k<count;k++) bridge[k]=0;
+    // Reuse each template's statistics across all 91 offsets and all badges.
+    Exposure refs[ROYALE_MAX_RIVALS];
+    for(int k=0;k<count;k++) refs[k]=exposure(bank+k*ROYALE_FEATURE_COUNT);
     int mask=0, budget=12;
     int d=(w+177)/355;
     if(d<1) d=1;
@@ -382,7 +429,7 @@ int royale_scan_bridge(const uint8_t *p,int w,int h,int s,const uint8_t *bank,in
             }
             if (count && budget>0) {
                 budget--;
-                int best=identify(p,w,h,s,x,y,bank,count,matches);
+                int best=identify(p,w,h,s,x,y,bank,count,matches,refs,families,rider);
                 // The badge sits above and left of the building on BOTH sides.
                 // Use the exact matched sample rather than another badge in that lane.
                 if(bridge && best>=0) {
@@ -424,7 +471,7 @@ int royale_scan_bridge(const uint8_t *p,int w,int h,int s,const uint8_t *bank,in
             if(!river) mask|=flags;
             if (count && budget>0) {
                 budget--;
-                int best=identify(p,w,h,s,mid,y,bank,count,matches);
+                int best=identify(p,w,h,s,mid,y,bank,count,matches,refs,NULL,NULL);
                 // Inside-left replay has a readable bar but an obscured badge.
                 // Its own crop must match. No extrapolation to the other side.
                 if(bridge && best>=0 && abs(mid*720/w-301)<=14 && abs(y*1558/h-558)<=12)

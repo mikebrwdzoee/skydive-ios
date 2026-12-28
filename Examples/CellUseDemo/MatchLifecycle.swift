@@ -85,7 +85,7 @@ struct MatchLifecycle {
 // One observation per distinct, fresh screen. A slow feed changes the
 // spacing of observations, never the maximum age of an actionable frame.
 struct PlayTracker {
-    enum Action: Equatable { case wait, place, release, confirmed, reassess }
+    enum Action: Equatable { case wait, place, release, replace, confirmed, reassess }
     private(set) var slot = -1
     private(set) var cardID: UUID?
     private var sent = Date.distantPast
@@ -105,7 +105,7 @@ struct PlayTracker {
         guard live == .waiting, !released, placements == 0,
               (0...1.25).contains(time.timeIntervalSince(sent)),
               selection.slot == slot+1, amount >= before, amount >= cost,
-              plan.towerRoll == 0, plan.lane == 0,
+              plan.towerRoll == 0, plan.lane == 0, plan.passive == 0,
               ["archers","electro dragon","monk","lumberjack","golem"].contains(selection.name.lowercased())
         else { return live }
         if plan.danger == 0 && plan.far == 0 && !plan.towers.kingAtRisk {
@@ -138,7 +138,7 @@ struct PlayTracker {
     }
 
     mutating func observe(at time:Date, raised:Int?, boundary:Bool, current:UUID?,
-                          amount:Int, stillWanted:Bool, fresh:Bool) -> Action {
+                          amount:Int, stillWanted:Bool, fresh:Bool, staging:Bool = false, replacementReady:Bool = false) -> Action {
         guard fresh, time > previous, amount >= 0, let id = cardID else { return .wait }
         previous = time
         let elapsed = time.timeIntervalSince(sent)
@@ -147,9 +147,15 @@ struct PlayTracker {
             if let raised, raised != slot { return .reassess }
             guard raised == slot, current == id else { selected = 0; return .wait }
             selected += 1
+            if staging && stillWanted && placements == 0 && amount >= cost { return .wait }
             // A cancel tap can itself toggle the card back on. Never send a
             // second cancellation while waiting for the hand to settle.
             if released {
+                // A failed deselection must not freeze a new defense. This
+                // path switches slots only, never repeats the cancel tap.
+                if replacementReady && !stillWanted && selected >= 2 && elapsed >= 0.35 && amount >= before {
+                    return .replace
+                }
                 // A missed cancellation may leave a card lifted. Resume only
                 // for a fresh matching request, never from the retained aim.
                 guard placements == 0, stillWanted, amount >= cost, elapsed >= 0.8, selected >= 2 else { return .wait }

@@ -196,6 +196,107 @@ import CoreVideo
         print("PASS: custom deck decisions, mirrored counters and 2520 budget/slot checks")
     }
 
+    static func checkBridgeTrace() throws {
+        // Scanner output from four windows of the failed 154.5 s match.
+        // Tenths, elixir, mask, lead y and HP, counts, kinds, rider y and x.
+        // Simulate selection acknowledgement on the following scan. This
+        // exercises decision timing, not device latency or the match outcome.
+        let data = try Data(contentsOf:URL(fileURLWithPath:"Tests/BridgeTrace.json"))
+        let rows = try JSONDecoder().decode([[Int]].self,from:data)
+        let deck = PracticeDeck()
+        let cards = try JSONDecoder().decode([PracticeCard].self,from:
+            Data(contentsOf:URL(fileURLWithPath:"Config/Arena/ArenaSamples.json")))
+        let now = Date()
+        precondition(PushPlan.classify("Ice Golem") == PushPlan.iceGolem)
+        precondition(PushPlan.classify("Golem") == 2)
+        precondition(PushPlan.classify("Musketeer") == PushPlan.ranged)
+        for phase in 0...2 {
+            var plan = PushPlan()
+            var hand = [PracticeCard?]()
+            var tracker = PlayTracker()
+            var last = -100
+            var ready = 0, cast = 0, left = 0, right = 0, monk = 0
+            for r in rows where phase == 0 || r[0] % 2 == phase-1 {
+                let t = r[0]
+                if t-last > 5 {
+                    plan = PushPlan()
+                    plan.solo = true
+                    plan.weights = [:]
+                    let ids = t < 800 ? [0,3,2,6] : (t < 1000 ? [7,4,2,6] : (t < 1250 ? [1,4,2,6] : [0,4,2,6]))
+                    hand = ids.map { cards[$0] }
+                }
+                last = t
+                let stamp = now.addingTimeInterval(Double(t)/10)
+                plan.meter(r[1],at:stamp)
+                plan.badgeCounts = [r[7],r[8]]
+                plan.track(r[3...6].map { Int32($0) },at:stamp)
+                plan.observe(r[2],kinds:[Int32(r[9]),Int32(r[10])],at:stamp,
+                             rider:r[11...14].map { Int32($0) })
+                let lane = plan.defenseSide(plan.danger)
+                let kind: Int32 = lane == 0 ? 0 : plan.types[lane-1]
+                let view = PracticeReading(features:[],hand:hand,elixir:r[1],tip:nil)
+                let cue = deck.cue(view,lanes:plan.danger,threat:kind,plan:plan)
+                if t < 554 { precondition(cue.name != "Lumberjack" && cue.name != "Electro Dragon") }
+                if t < 600 && left == 0 && cue.name == "Lumberjack" && cue.x < 0.5 { left = t }
+                if (860..<920).contains(t) && cast == 0 {
+                    if ready == 0 && cue.name == "Tornado" {
+                        precondition(plan.preparingPull == 1)
+                        tracker.start(slot:0,card:cards[7],amount:r[1],at:stamp,cue:cue,danger:1)
+                        ready = t
+                    } else if ready > 0 {
+                        let action = tracker.observe(at:stamp,raised:0,boundary:false,current:cards[7].id,
+                            amount:r[1],stillWanted:cue.name == "Tornado",fresh:true,staging:plan.preparingPull == 1)
+                        if action == .place {
+                            precondition(plan.freshHog == 1 && r[11] > 0 && cue.x == 299.0/709 && cue.y == 1010.0/1536)
+                            cast = t
+                        } else { precondition(action == .wait) }
+                    }
+                }
+                if (1120..<1217).contains(t) && cue.name == "Monk" {
+                    precondition(cue.x > 0.5)
+                    if monk == 0 { monk = t }
+                }
+                if t >= 1260 && right == 0 && cue.name == "Lumberjack" && cue.x > 0.5 { right = t }
+            }
+            print("Replay tenths, phase",phase,"left",left,"prepare",ready,"cast",cast,"right Monk",monk,"right",right)
+            precondition((554...578).contains(left) && (873...891).contains(ready))
+            precondition((901...911).contains(cast) && (1120...1175).contains(monk) && (1263...1292).contains(right))
+        }
+        for side in 1...2 {
+            var state = PushPlan()
+            state.solo = true
+            state.badgeCounts[side-1] = 1
+            var kinds: [Int32] = [0,0]
+            kinds[side-1] = PushPlan.iceGolem
+            state.observe(side,kinds:kinds,at:now)
+            precondition(state.danger == 0 && state.passive == side)
+            kinds[side-1] = state.assess([5,PushPlan.iceGolem],lane:side-1)
+            var rider: [Int32] = [0,0,0,0]
+            rider[side-1] = 400
+            rider[side+1] = side == 1 ? 210 : 790
+            state.observe(side | (side << 18),kinds:kinds,at:now.addingTimeInterval(0.1),rider:rider)
+            precondition(state.preparingPull == side && state.freshHog == 0 && state.danger == side)
+            state.observe(side | (side << 18),kinds:[0,0],at:now.addingTimeInterval(0.5),rider:[0,0,0,0])
+            precondition(state.preparingPull == side && state.freshHog == 0)
+            state.observe(side | (side << 18),kinds:[0,0],at:now.addingTimeInterval(1.3),rider:[0,0,0,0])
+            precondition(state.trackedHog == 0 && state.freshHog == 0)
+            for tick in 0...9 {
+                let y = Int32(355+tick*2)
+                state.track(side == 1 ? [y,0,-1,-1] : [0,y,-1,-1],at:now.addingTimeInterval(2+Double(tick)/30))
+            }
+            precondition(state.rushing == side)
+        }
+        var stale = PlayTracker()
+        stale.start(slot:1,card:cards[1],amount:10,at:now)
+        func tick(_ t:Double,_ replacement:Bool) -> PlayTracker.Action {
+            stale.observe(at:now.addingTimeInterval(t),raised:1,boundary:true,current:cards[1].id,
+                          amount:10,stillWanted:false,fresh:true,replacementReady:replacement)
+        }
+        precondition(tick(0.2,false) == .wait && tick(0.4,false) == .release)
+        precondition(tick(0.6,false) == .wait && tick(0.9,true) == .replace)
+        print("PASS: full match bridge windows at 10 and 5 Hz, brief occlusion, stale selection and movement at 30 Hz")
+    }
+
     static func checkDefense() {
         var plan = PushPlan()
         var deck = PracticeDeck()
@@ -988,6 +1089,7 @@ import CoreVideo
         precondition(refreshed.cards == [dragon, taught])
         precondition(refreshed.updatingPortraits(from: samples) == refreshed)
         print("PASS: full preset portrait refresh preserves taught samples")
+        try checkBridgeTrace()
         checkDefense()
         checkPortraitLearning()
         checkAlternateDecks()

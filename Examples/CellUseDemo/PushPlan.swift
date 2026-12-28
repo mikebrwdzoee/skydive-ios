@@ -38,6 +38,8 @@ struct PushPlan {
     private var lastHealthy = [Date.distantPast,Date.distantPast]
     private var lastHealthyY = [0,0]
     private var advancingUntil = [Date.distantPast,Date.distantPast]
+    private var speedY = [0,0]
+    private var speedAt = [Date.distantPast,Date.distantPast]
     private var rushUntil = [Date.distantPast,Date.distantPast]
     mutating func track(_ details:[Int32],at time:Date) {
         guard details.count == 4 else { return }
@@ -47,7 +49,6 @@ struct PushPlan {
         advancing = 0
         for i in 0..<2 {
             let y = Int(details[i])
-            let dy = y-heights[i]
             // Slow troops missed the sprint threshold. Track two health bars
             // advancing together in one lane independently of charge speed.
             if y >= 350 && details[i+2] > 24 {
@@ -66,10 +67,19 @@ struct PushPlan {
                 stationarySince[i] = time
                 anchorHeight[i] = y
             }
-            if heights[i] > 0 && y >= 260 && dt > 0 && dt <= 1.5 &&
-                dy >= 10 && Double(dy)/dt > 42 && Double(dy)/dt < 160 {
-                rushUntil[i] = time.addingTimeInterval(1.4)
+            // Accumulate motion across frames. A fast feed rarely sees
+            // ten thousandths of screen travel in a single frame.
+            let span = time.timeIntervalSince(speedAt[i])
+            let travel = y-speedY[i]
+            if speedY[i] > 0 && y >= 260 && span > 0 && span <= 0.8 && travel >= 10 {
+                let speed = Double(travel)/span
+                if speed > 42 && speed < 160 { rushUntil[i] = time.addingTimeInterval(1.4) }
             }
+            if span <= 0 || span >= 0.65 || speedY[i] == 0 || y == 0 || travel >= 10 || travel < -4 {
+                speedY[i] = y
+                speedAt[i] = time
+            }
+            if y == 0 || travel < -20 { rushUntil[i] = .distantPast }
             if y > 0 && time < rushUntil[i] { rushing |= 1 << i }
             heights[i] = y
             health[i] = Int(details[i+2])
@@ -90,6 +100,64 @@ struct PushPlan {
         readyAt = ready ? time : .distantPast
     }
     var freshHog = 0
+    private(set) var trackedHog = 0
+    private(set) var preparingPull = 0
+    private(set) var passive = 0
+    private var riderSeen = [Date.distantPast,Date.distantPast]
+    private var riderY = [0,0]
+    private var riderWide = [false,false]
+    private var riderSpeed = [0.0,0.0]
+
+    // Track the rider itself, even when an Ice Golem leads the lane.
+    // A brief occlusion may retain a selection, never authorize a cast.
+    private mutating func followRider(_ marks:[Int32], at time:Date) {
+        freshHog = 0
+        guard solo, marks.count == 4 else {
+            riderSeen = [.distantPast,.distantPast]
+            return
+        }
+        for i in 0..<2 {
+            let bit = 1 << i
+            let y = Int(marks[i]), x = Int(marks[i+2])
+            let edge = i == 0 ? x : 1000-x
+            let age = time.timeIntervalSince(riderSeen[i])
+            let continuous = age > 0 && age <= 0.95
+            if y == 0 {
+                if continuous && close & bit != 0 && riderY[i] >= 330 {
+                    trackedHog |= bit
+                    preparingPull |= bit
+                }
+                continue
+            }
+            guard (295...565).contains(y), (70...330).contains(edge) else { continue }
+            let dy = y-riderY[i]
+            let same = continuous && dy >= -12 && Double(dy) <= 20 + 145*age
+            if !same {
+                riderSpeed[i] = 0
+                riderWide[i] = false
+            } else if dy > 0 {
+                let v = min(70,Double(dy)/age)
+                riderSpeed[i] = 0.6*riderSpeed[i] + 0.4*v
+            }
+            riderSeen[i] = time
+            riderY[i] = y
+            if edge < (i == 0 ? 170 : 190) && y < 485 { riderWide[i] = true }
+            guard y >= 330 else { continue }
+            trackedHog |= bit
+            outside &= ~bit
+            if riderWide[i] { outside |= bit }
+            // Lead by part of the observed stride. Outside jumps need
+            // more travel before entering the deeper pull radius.
+            let lead = min(22,Int(0.4*riderSpeed[i]))
+            let threshold = riderWide[i] && !towers.kingActive ? 501 : 480
+            if same && y+lead >= threshold && edge >= 110 {
+                freshHog |= bit
+                towerApproach |= bit
+            } else {
+                preparingPull |= bit
+            }
+        }
+    }
     var rocketLane = 0
     var witchAtTower = false
     var sparkyAtTower = false
@@ -140,6 +208,7 @@ struct PushPlan {
     static let spell:Int32 = 15
     static let building:Int32 = 16
     static let collector:Int32 = 17
+    static let iceGolem:Int32 = 18
     static func baseName(_ name:String) -> String {
         let form = ["evo","evolved","evolution","hero","gold","golden-form"]
         return name.lowercased().split(separator:" ").filter { !form.contains(String($0)) }.joined(separator:" ")
@@ -161,6 +230,8 @@ struct PushPlan {
              "goblin curse","barbarian barrel","royal delivery": return spell
         case "cannon","inferno tower","bomb tower","goblin hut","tombstone","barbarian hut","goblin cage": return building
         case "elixir collector","pump": return collector
+        case "ice golem": return iceGolem
+        case "musketeer": return ranged
         case "graveyard","suspicious bush": return 3
         case "mortar": return xbow
         case "royal ghost","battle healer","ronin","barbarian king","goblin machine","boss bandit","night witch": return 4
@@ -211,7 +282,7 @@ struct PushPlan {
         let live = Set(contacts).subtracting([0,Self.skeletons,Self.tesla,Self.spell,Self.building,Self.collector])
         mixed[lane] = live.count > 1
         // Independent of the order in which templates were stored.
-        let priority:[Int32] = [Self.xbow,1,5,Self.witch,Self.evoSkeletons,2,Self.ranged,4,Self.goblins,3,Self.spirit,Self.skeletons,Self.tesla,Self.building,Self.collector,Self.spell]
+        let priority:[Int32] = [Self.xbow,1,5,Self.witch,Self.evoSkeletons,2,Self.ranged,4,Self.goblins,3,Self.iceGolem,Self.spirit,Self.skeletons,Self.tesla,Self.building,Self.collector,Self.spell]
         return priority.first(where: { contacts.contains($0) }) ?? 0
     }
 
@@ -224,6 +295,7 @@ struct PushPlan {
     // alone is not evidence of an Evolution, even beside a tower.
     func ignoreContact(_ i:Int) -> Bool {
         if [Self.spell,Self.building,Self.collector].contains(types[i]) { return true }
+        if types[i] == Self.iceGolem { return true }
         if types[i] == Self.spirit && badgeCounts[i] <= 1 { return true }
         if types[i] == Self.skeletons || types[i] == Self.tesla { return true }
         return hasTracking && types[i] == 0 && badgeCounts[i] <= 3 &&
@@ -293,7 +365,8 @@ struct PushPlan {
     var frontSince = Date.distantPast
     var frontAge: Double { -frontSince.timeIntervalSinceNow }
     var hasFront: Bool { frontLane != 0 && frontAge < (supporting ? 24 : 7) }
-    mutating func observe(_ raw:Int, kinds:[Int32], at time:Date) {
+    mutating func observe(_ raw:Int, kinds observedKinds:[Int32], at time:Date, rider:[Int32]? = nil) {
+        var kinds = observedKinds
         if startTime == nil { startTime = time }
         let near = raw & 3
         let incoming = near | ((raw >> 10) & 3) | (rushing & (raw >> 14))
@@ -303,6 +376,13 @@ struct PushPlan {
         groups = (raw >> 16) & 3
         towerApproach = (raw >> 18) & 3
         outside = (raw >> 20) & 3
+        trackedHog = 0
+        preparingPull = 0
+        passive = 0
+        if let rider {
+            followRider(rider,at:time)
+            for i in 0..<2 where trackedHog & (1 << i) != 0 { kinds[i] = 5 }
+        }
         far = 0
         danger = 0
         for i in 0..<2 {
@@ -319,6 +399,12 @@ struct PushPlan {
             else if incoming & bit != 0 { seenUntil[i] = time.addingTimeInterval(0.85) }
             if time < farUntil[i] { far |= bit }
             if time < seenUntil[i] { danger |= bit }
+            // A stationary Cannon cannot replace a moving attacker in the
+            // same lane when its portrait disappears for a few frames.
+            if kinds[i] == Self.building && time < knownUntil[i] &&
+                types[i] != Self.building && (near & bit != 0 || badgeCounts[i] > 1) {
+                kinds[i] = 0
+            }
             if kinds[i] == Self.witch { witchUntil[i] = time.addingTimeInterval(1.6) }
             // A confirmed replacement must survive the next missed frame.
             if kinds[i] != 0 && kinds[i] != Self.witch && kinds[i] != Self.skeletons {
@@ -330,7 +416,8 @@ struct PushPlan {
             } else if kinds[i] != 0 {
                 types[i] = kinds[i]
                 let swarm = kinds[i] == 3 || kinds[i] == Self.goblins || kinds[i] == Self.evoSkeletons
-                knownUntil[i] = time.addingTimeInterval(swarm ? 0.35 : (kinds[i] == Self.witch ? 1.6 : 3))
+                let lifetime = kinds[i] == 5 ? 1.15 : (kinds[i] == Self.iceGolem ? 1.6 : 3.0)
+                knownUntil[i] = time.addingTimeInterval(swarm ? 0.35 : (kinds[i] == Self.witch ? 1.6 : lifetime))
             } else if time >= knownUntil[i] { types[i] = 0 }
             if kinds[i] == Self.xbow && incoming & bit != 0 {
                 // A previous answer to another threat does not cover a new X-Bow.
@@ -347,8 +434,20 @@ struct PushPlan {
                 types[i] = calledKind
                 if calledKind == Self.xbow { danger |= bit }
             }
+            if types[i] == Self.iceGolem {
+                // Watch the escort. A recognized attacker wins in assess(),
+                // and a second fast or crowded contact restores defense.
+                if badgeCounts[i] >= 3 || (badgeCounts[i] >= 2 && rushing & bit != 0) {
+                    types[i] = 0
+                    knownUntil[i] = .distantPast
+                } else {
+                    danger &= ~bit
+                    seenUntil[i] = .distantPast
+                    if incoming & bit != 0 || far & bit != 0 { passive |= bit }
+                }
+            }
         }
-        if danger != 0 || far != 0 { clearSince = nil }
+        if danger != 0 || passive != 0 || far != 0 { clearSince = nil }
         else if clearSince == nil { clearSince = time }
     }
     private(set) var defender = ""
@@ -366,6 +465,7 @@ struct PushPlan {
             let now = Date()
             if ignoreContact(0) != ignoreContact(1) { return ignoreContact(0) ? 2 : 1 }
             if (covered[0] > now) != (covered[1] > now) { return covered[0] > now ? 2 : 1 }
+            if trackedHog == 1 || trackedHog == 2 { return trackedHog }
             if types[0] == Self.xbow && types[1] != Self.xbow { return 1 }
             if types[1] == Self.xbow && types[0] != Self.xbow { return 2 }
             for i in 0..<2 where types[i] == Self.witch {

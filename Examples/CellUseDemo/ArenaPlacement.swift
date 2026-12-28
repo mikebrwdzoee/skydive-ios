@@ -23,6 +23,18 @@ extension PracticeDeck {
         }
         let lanes = (lanes & 3) | plan.danger
         let defense = lanes != 0 || plan.lane != 0
+        if defense && threat == PushPlan.iceGolem { return .waiting }
+        if !defense && plan.passive != 0 {
+            // Leave the lone Ice Golem to the tower. At the cap, split
+            // cheap cover for either follow-up instead of committing Monk.
+            if plan.solo && plan.stalledAtTen && reading.elixir == 10 && roll == 0 &&
+                !plan.hasFront && !plan.towers.kingAtRisk && plan.towers.exposed == 0,
+               let i = reading.hand.firstIndex(where: { $0?.name.lowercased() == "archers" }),
+               let card = reading.hand[i], card.cost <= reading.elixir {
+                return ArenaCue(slot:i+1,name:card.name,x:354.0/709,y:1130.0/1536,location:"Split Archers behind King")
+            }
+            return .waiting
+        }
         // Only count a different, playable card as cover after spending.
         func airCover(after card:PracticeCard) -> Bool {
             reading.hand.contains { entry in
@@ -113,10 +125,36 @@ extension PracticeDeck {
         let focus = defense ? 1 : (reading.elixir >= 8 ? 2 : intent)
         let cards = reading.hand
         let hog = defense && threat == 5 && plan.solo && lanes & side != 0
-        let canPull = hog && !plan.towers.kingAtRisk && reading.elixir >= 3 && cards.contains { $0?.name.lowercased() == "tornado" }
-        let approaching = plan.towerApproach & side != 0 && plan.freshHog & side != 0
-        if defense && plan.covered[side-1] > Date() && !(canPull && approaching) { return .waiting }
-        if canPull && !approaching && plan.deep & side == 0 { return .waiting }
+        if hog && !plan.towers.kingAtRisk && roll == 0,
+           let i = cards.firstIndex(where: { $0?.name.lowercased() == "tornado" }),
+           let card = cards[i], reading.elixir >= card.cost {
+            // Preselect during the crossing. PracticeTaps waits for a
+            // separate, current rider sighting before releasing the spell.
+            if plan.preparingPull & side != 0 || (plan.towerApproach & plan.freshHog & side != 0) {
+                let right = side == 2
+                let lane = right ? "Right" : "Left"
+                let wide = plan.outside & side != 0 && !plan.towers.kingActive
+                let x: Double = wide ? (right ? 410 : 299) : (right ? 373 : 336)
+                let y: Double = plan.towers.kingActive ? 860 : (wide ? 1010 : 920)
+                let label = plan.towers.kingActive ? " pull to active King" : (wide ? " outside King pull" : " King pull")
+                return ArenaCue(slot:i+1,name:card.name,x:x/709,y:y/1536,location:lane + label)
+            }
+            if plan.deep & side == 0 { return .waiting }
+        }
+        if defense && plan.covered[side-1] > Date() { return .waiting }
+        if hog && plan.trackedHog & side != 0 && roll == 0 {
+            // A building-targeting runner needs early ground damage.
+            // A flying stun alone lets it walk straight to the tower.
+            for name in ["lumberjack","archers","monk","electro dragon"] {
+                guard let i = cards.firstIndex(where: { $0?.name.lowercased() == name }),
+                      let card = cards[i], card.cost <= reading.elixir else { continue }
+                let ranged = name == "archers" || name == "electro dragon"
+                let x: Double = side == 1 ? (ranged ? 252 : 170) : (ranged ? 457 : 539)
+                let y: Double = ranged ? 922 : (plan.close & side == 0 ? 861 : 819)
+                return ArenaCue(slot:i+1,name:card.name,x:x/709,y:y/1536,
+                                location:side == 1 ? "Left interception" : "Right interception")
+            }
+        }
         // A confirmed defensive play gives a short estimate of friendly
         // presence. Cancel on either lane and keep a response in reserve.
         if plan.solo && !defense && plan.counter && !plan.supporting &&
@@ -278,11 +316,7 @@ extension PracticeDeck {
             if defense && threat == PushPlan.ranged && (n == "barbarian barrel" || n == "tornado") { continue }
             if n == "tornado" || n == "barbarian barrel" {
                 guard defense && nearby else { continue }
-                if n == "tornado" && threat == 5 {
-                    guard canPull && approaching else { continue }
-                    index = i
-                    break
-                }
+                if n == "tornado" && threat == 5 { continue }
                 if n == "barbarian barrel" {
                     guard plan.barrelCooldown <= Date(), evolvedBones ||
                         ((threat == 3 || threat == PushPlan.goblins) && crowd && !plan.expectBait) else { continue }
@@ -449,16 +483,6 @@ extension PracticeDeck {
             point = (354,1130,"Split Archers behind King")
         } else if name == "archers" && canSplit && !summoner {
             point = (right ? 361 : 348,970,"Split Archers in front of King")
-        } else if name == "tornado" && canPull && approaching {
-            // RoyaleAPI's 18-column grid, calibrated to the solo arena.
-            // I22 / J22 on the normal path, H25 / K25 on the outside.
-            let wide = plan.outside & side != 0
-            if plan.towers.kingActive {
-                point = (right ? 373 : 336,860,lane + " pull to active King")
-            } else {
-                point = wide ? (right ? 410 : 299,1010,lane + " outside King pull") :
-                           (right ? 373 : 336,920,lane + " King pull")
-            }
         } else if name == "tornado" && chain {
             point = (right ? 453 : 256,urgent ? 846 : 754,lane + " group for Electro Dragon")
         } else if name == "tornado" {

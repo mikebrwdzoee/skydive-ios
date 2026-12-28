@@ -61,3 +61,13 @@ int royale_scan(const uint8_t *p,int w,int h,int stride,const uint8_t *bank,int 
 int royale_scan_bridge(const uint8_t *p,int w,int h,int stride,const uint8_t *bank,int count,
                 int32_t *perLane,int32_t *details,uint8_t *matches,uint8_t *bridge);
 
+// One family code per template. Zero keeps independent matching. Variants
+// of a known mobile unit compete with other units, never with one another.
+#define ROYALE_RIDER 1
+#define ROYALE_ICE_GOLEM 2
+#define ROYALE_MUSKETEER 3
+// rider[4] gives matched left/right y, then left/right x, in thousandths.
+// A zero pair means no rider. A different badge cannot move this target.
+int royale_scan_lanes(const uint8_t *p,int w,int h,int stride,const uint8_t *bank,int count,
+                int32_t *perLane,int32_t *details,uint8_t *matches,uint8_t *bridge,
+                const uint8_t *families,int32_t *rider);

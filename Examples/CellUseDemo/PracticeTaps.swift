@@ -201,10 +201,23 @@ import DeviceHubMedia
             diagnostic = "Barrel ready · waiting for landing"
             return nil
         }
+        let staging = name == "tornado" && !towerRoll && coach.plan.preparingPull & lane != 0
+        let replacement = target.slot - 1
+        let newDefense = coach.plan.danger & lane != 0 &&
+            (coach.plan.close & lane != 0 || coach.plan.trackedHog & lane != 0)
+        let switchReady = raised == slot && replacement != slot && calibrated(replacement) &&
+            read.playable(replacement) && read.hand[replacement]?.name == target.name &&
+            target == coach.cue && (newDefense || towerRoll) &&
+            (0.48...0.74).contains(target.y) && (0.1...0.9).contains(target.x)
         let action = tracker.observe(at:stamp,raised:raised,boundary:boundary,current:current?.id,
-                                     amount:read.elixir,stillWanted:wanted,fresh:valid())
+                                     amount:read.elixir,stillWanted:wanted,fresh:valid(),
+                                     staging:staging,replacementReady:switchReady)
         switch action {
         case .wait:
+            if staging && wanted {
+                diagnostic = "Tornado ready · tracking Hog Rider"
+                return nil
+            }
             if tracker.released {
                 diagnostic = "Waiting for selection to clear"
                 return nil
@@ -220,17 +233,12 @@ import DeviceHubMedia
             attempted = nil
             next = stamp.addingTimeInterval(0.18)
             diagnostic = "Reading new hand"
-        case .release:
+        case .release, .replace:
             cancelledCard = tracker.cardID
             retryAfter = stamp.addingTimeInterval(2)
             // Switch once instead of trying to deselect an obsolete push.
             // The new tracker must still verify the lifted card on later frames.
-            let replacement = target.slot - 1
-            if raised == slot, boundary, replacement != slot, calibrated(replacement),
-               read.hand.indices.contains(replacement), let unit = read.hand[replacement],
-               unit.name == target.name, read.playable(replacement), unit.cost <= read.elixir,
-               target.location.hasSuffix(" interception"), coach.plan.close & lane != 0,
-               valid() {
+            if switchReady, let unit = read.hand[replacement], valid() {
                 let point = deck.points[replacement]
                 attempted = nil
                 tracker.start(slot:replacement,card:unit,amount:read.elixir,at:stamp,
@@ -241,6 +249,7 @@ import DeviceHubMedia
                 catch { if valid() { diagnostic = "Checking defender selection" } }
                 return nil
             }
+            guard action == .release else { return nil }
             selectedAt = nil
             let point = deck.points[slot]
             diagnostic = "Target changed · clearing selection"
