@@ -487,6 +487,15 @@ struct PushPlan {
                 types[i] = calledKind
                 if calledKind == Self.xbow { danger |= bit }
             }
+            // A building or passive tank may share the motion history of
+            // the approaching pair. Do not turn those tracks into a blind
+            // interception when a third badge first appears.
+            if types[i] == Self.building || types[i] == Self.iceGolem {
+                pairAt[i] = time
+                pairY[i] = heights[i]
+                pairUntil[i] = .distantPast
+                crossingPair &= ~bit
+            }
             if types[i] == Self.iceGolem {
                 // Watch the escort. A recognized attacker wins in assess(),
                 // and a second fast or crowded contact restores defense.
