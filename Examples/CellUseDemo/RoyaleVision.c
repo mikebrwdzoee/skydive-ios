@@ -933,3 +933,28 @@ int royale_flight(const uint8_t *p,int w,int h,int stride,int32_t *state,int ms)
     return eta>=70 && eta<=800 ? (bx<48 ? 1 : 2) : 0;
 }
 
+
+
+// Look for purple support surrounded by distinct enemy badges on the
+// inside edge of a princess tower. Never count the tower's level icon.
+int royale_pack(const uint8_t *p,int w,int h,int s){
+    if(!valid(p,w,h,s)) return 0;
+    int d=(w+177)/355,mask=0;
+    if(d<1)d=1;
+    for(int lane=1;lane<=2;lane++){
+        int bx[12],by[12],n=0,purple=0;
+        for(int y=h*16/100;y<h*28/100;y++){
+            for(int edge=w*27/100;edge<w*36/100;edge++){
+                int x=lane==1?edge:w-edge;
+                const uint8_t *q=p+y*s+4*x;
+                if(q[0]>105 && q[0]>q[2]+32 && q[2]>q[1]+15 && y>h*19/100)purple++;
+                if(!numeral(q) || !badge(q,s,d) || n==12)continue;
+                int k=0;
+                while(k<n && (abs(x-bx[k])>10*d || abs(y-by[k])>8*d))k++;
+                if(k==n){bx[n]=x;by[n++]=y;}
+            }
+        }
+        if(n>=2 && purple>w*w/950)mask|=lane;
+    }
+    return mask;
+}

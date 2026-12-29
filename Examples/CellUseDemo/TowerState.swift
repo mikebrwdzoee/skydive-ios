@@ -21,6 +21,9 @@ struct TowerState {
         for i in [2,3] where !down[i] && lowReads[i] >= 3 && (1...5).contains(hp[i]) { return i-1 }
         return 0
     }
+    func lostFriendly(_ lane:Int) -> Bool {
+        (1...2).contains(lane) && down[lane-1]
+    }
     func visibleEnemy(_ lane:Int) -> Bool {
         (1...2).contains(lane) && !down[lane+1] && hits[lane+1] >= 2
     }
@@ -127,4 +130,3 @@ struct TowerState {
         return lost.isEmpty ? "" : " · Likely down: " + lost.joined(separator:", ")
     }
 }
-

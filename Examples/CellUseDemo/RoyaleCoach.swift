@@ -68,18 +68,18 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
             }
         }
     }
-    static func inspect(_ screen:PreparedScreen, samples:[Self], center:CGPoint? = nil, cached:Bank? = nil) -> (Int,[UInt8],[Int32],[Int32],[UInt8],Int,[Int32]) {
+    static func inspect(_ screen:PreparedScreen, samples:[Self], center:CGPoint? = nil, cached:Bank? = nil) -> (Int,[UInt8],[Int32],[Int32],[UInt8],Int,[Int32],Int) {
         let p = screen.buffer
         guard CVPixelBufferGetPixelFormatType(p) == kCVPixelFormatType_32BGRA,
-              CVPixelBufferLockBaseAddress(p,.readOnly) == kCVReturnSuccess else { return (0,[],[0,0],[],[],0,[]) }
+              CVPixelBufferLockBaseAddress(p,.readOnly) == kCVReturnSuccess else { return (0,[],[0,0],[],[],0,[],0) }
         defer { CVPixelBufferUnlockBaseAddress(p,.readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(p)?.assumingMemoryBound(to:UInt8.self) else { return (0,[],[0,0],[],[],0,[]) }
+        guard let base = CVPixelBufferGetBaseAddress(p)?.assumingMemoryBound(to:UInt8.self) else { return (0,[],[0,0],[],[],0,[],0) }
         let w = Int32(CVPixelBufferGetWidth(p)), h = Int32(CVPixelBufferGetHeight(p))
         let s = Int32(CVPixelBufferGetBytesPerRow(p))
         if let center {
             var feature = [UInt8](repeating:0,count:144)
             let ok = royale_sample(base,w,h,s,Double(center.x),Double(center.y),0.08,&feature)
-            return (0,ok ? feature : [],[0,0],[],[],0,[])
+            return (0,ok ? feature : [],[0,0],[],[],0,[],0)
         }
         var sides: [Int32] = [0,0]
         var details:[Int32] = [0,0,-1,-1]
@@ -88,7 +88,7 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
         var rider: [Int32] = [0,0,0,0]
         let bank = cached ?? Bank(samples)
         guard bank.families.count == samples.count, bank.pixels.count == samples.count * 144 else {
-            return (0,[],[0,0],[],[],0,[])
+            return (0,[],[0,0],[],[],0,[],0)
         }
         let raw = royale_scan_lanes(base,w,h,s,bank.pixels,Int32(samples.count),
                                     &sides,&details,&matches,&positions,bank.families,&rider)
@@ -125,7 +125,7 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
                 }
             }
         }
-        return (Int(raw),rear,sides,details,matches,bridge,rider)
+        return (Int(raw),rear,sides,details,matches,bridge,rider,Int(royale_pack(base,w,h,s)))
     }
 }
 
@@ -151,7 +151,7 @@ struct RivalEditor: View {
                     Button("Cancel example") { self.point = nil }
                 } else {
                     Button("Mark enemy on image") { point = CGPoint(x:0.5,y:0.36) }
-                    let (mask,_,_,_,matches,_,_) = RivalSample.inspect(frame,samples:samples)
+                    let (mask,_,_,_,matches,_,_,_) = RivalSample.inspect(frame,samples:samples)
                     Text(RoyaleCoach.lanes(mask))
                     ForEach(samples.indices,id:\.self) { i in
                         if matches.indices.contains(i) && matches[i] != 0 { Text("Possible " + samples[i].name) }
@@ -295,7 +295,7 @@ struct RoyaleCoach {
             summary = "Meter unclear. Check your markers."
             return nil
         }
-        let (mask,rear,sides,details,matches,bridge,rider) = RivalSample.inspect(screen,samples:samples,cached:bank)
+        let (mask,rear,sides,details,matches,bridge,rider,pack) = RivalSample.inspect(screen,samples:samples,cached:bank)
         guard matches.count == samples.count && details.count == 4 else {
             previousCue = .waiting
             previous = []
@@ -372,13 +372,14 @@ struct RoyaleCoach {
                 break
             }
         }
-        var nearWitch = 0, movingWitch = 0
+        var nearWitch = plan.solo ? pack : 0, movingWitch = 0
         for i in matches.indices where matches[i] != 0 && PushPlan.classify(samples[i].name) == PushPlan.witch {
             nearWitch |= (Int(matches[i]) >> 4) & 3
             movingWitch |= Int(matches[i]) & 3
         }
         let locked = plan.witchWindow(nearWitch,moved:movingWitch,at:lastFrame)
-        if (1...2).contains(locked), plan.rocketLane == 0 {
+        if (1...2).contains(locked), plan.rocketLane == 0 || (pack == locked && plan.rearPump == nil) {
+            plan.sparkyAtTower = false
             plan.rocketLane = locked
             plan.witchAtTower = true
             plan.towerTarget = "Witch"

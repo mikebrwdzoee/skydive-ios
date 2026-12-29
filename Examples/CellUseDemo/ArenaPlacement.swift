@@ -203,6 +203,22 @@ extension PracticeDeck {
             return ArenaCue(slot:i+1,name:pull.name,x:side == 1 ? 0.316 : 0.684,
                             y:0.49,location:"Pull crossing back")
         }
+        // A deep attacker behind a fallen Princess Tower is already past
+        // bridge intercepts. Block the path to King or shoot from inside it.
+        if plan.solo && defense && plan.towers.lostFriendly(side) &&
+            plan.deep & side != 0 && plan.close & side != 0 && roll == 0 &&
+            !plan.ignoreContact(side-1) && !hog {
+            let options = threat == 1 || threat == 0 || threat == PushPlan.witch ?
+                ["electro dragon","archers"] : ["monk","lumberjack","electro dragon","archers"]
+            for name in options {
+                guard let slot = cards.firstIndex(where:{ $0?.name.lowercased() == name }),
+                      let unit = cards[slot], unit.cost <= reading.elixir else { continue }
+                let ranged = name == "electro dragon" || name == "archers"
+                let offset:Double = ranged ? 59 : 103
+                return ArenaCue(slot:slot+1,name:unit.name,x:(354 + (side == 1 ? -offset : offset))/709,
+                                y:(ranged ? 1060.0 : 984.0)/1536,location:"Guard exposed King flank")
+            }
+        }
         // A moving pair can lose both health bars under the deployment
         // overlay. Require sustained travel before covering the lane.
         if plan.solo && defense && threat == 0 && reading.elixir == 10 && plan.nearCap &&

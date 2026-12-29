@@ -785,6 +785,9 @@ import CoreVideo
             w.track(side == 1 ? [349,0,-1,-1] : [0,349,-1,-1],at:t)
             let kinds:[Int32] = side == 1 ? [PushPlan.witch,0] : [0,PushPlan.witch]
             w.observe((side << 10) | (side << 16),kinds:kinds,at:t)
+            let recordedHand = PracticeReading(features:[],hand:[tank,rocket,pump,melee],elixir:10,tip:nil)
+            let packShot = deck.cue(recordedHand,lanes:w.danger,threat:PushPlan.witch,plan:w)
+            precondition(packShot.name == "Rocket" && packShot.slot == 2 && (packShot.x < 0.5) == (side == 1))
             let hand = PracticeReading(features:[],hand:[spell,monk,rocket,pump],elixir:7,tip:nil)
             let shot = deck.cue(hand,lanes:w.danger,threat:PushPlan.witch,plan:w)
             precondition(shot.name == "Rocket" && (shot.x < 0.5) == (side == 1))

@@ -215,10 +215,15 @@ import DeviceHubMedia
             coach.plan.clearWitchShot && coach.plan.rocketLane == lane && (0.15...0.28).contains(target.y)
         let cappedCover = read.elixir == 10 && (coach.plan.stalledAtTen || coach.plan.danger & lane != 0) &&
             ["archers","lumberjack","monk","electro dragon"].contains(PushPlan.baseName(target.name))
+        // A sustained full hand can leave a cancelled troop raised for
+        // many seconds. Switch to the live rear play, then verify it anew.
+        let rearSwitch = coach.plan.stalledAtTen && read.elixir == 10 &&
+            coach.plan.danger == 0 && coach.plan.towerRoll == 0 &&
+            target.y > 0.69 && ["Golem","Elixir Collector"].contains(target.name)
         let switchReady = raised == slot && replacement != slot && calibrated(replacement) &&
             read.playable(replacement) && read.hand[replacement]?.name == target.name &&
             target == coach.cue && (0.1...0.9).contains(target.x) &&
-            (witchShot || ((newDefense || towerRoll || cappedCover) && (0.48...0.74).contains(target.y)))
+            (witchShot || ((newDefense || towerRoll || cappedCover || rearSwitch) && (0.48...0.74).contains(target.y)))
         let action = tracker.observe(at:stamp,raised:raised,boundary:boundary,current:current?.id,
                                      amount:read.elixir,stillWanted:wanted,fresh:valid(),
                                      staging:staging,replacementReady:switchReady)
