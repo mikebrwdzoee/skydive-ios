@@ -124,6 +124,7 @@ extension PracticeDeck {
         if plan.solo && !defense && plan.decisions.isEmpty && plan.quiet && plan.far == 0 &&
             plan.towerRoll == 0 && !plan.hasFront && !plan.towers.kingAtRisk &&
             plan.towers.exposed == 0 && !plan.counter && reading.elixir >= 8 &&
+            !reading.hand.contains(where: { $0?.name.lowercased() == "elixir collector" }),
             reading.hand.compactMap({ $0 }).count == 4,
            let start = plan.startTime, (0...22).contains(-start.timeIntervalSinceNow) {
             for name in ["archers","monk","electro dragon","lumberjack"] {
