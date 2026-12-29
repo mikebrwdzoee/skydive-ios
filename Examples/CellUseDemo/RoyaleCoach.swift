@@ -63,7 +63,7 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
                 case "ice golem": return UInt8(ROYALE_ICE_GOLEM)
                 case "musketeer": return UInt8(ROYALE_MUSKETEER)
                 case "witch": return UInt8(ROYALE_WITCH)
-                default: return 0
+                default: return PushPlan.baseName(sample.name).withCString { royale_unit_family($0) }
                 }
             }
         }

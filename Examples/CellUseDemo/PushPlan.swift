@@ -283,7 +283,8 @@ struct PushPlan {
         case "cannon","inferno tower","bomb tower","goblin hut","tombstone","barbarian hut","goblin cage": return building
         case "elixir collector","pump": return collector
         case "ice golem": return iceGolem
-        case "musketeer": return ranged
+        case "musketeer","ice wizard","electro wizard","firecracker": return ranged
+        case "guardian": return 4
         case "graveyard","suspicious bush": return 3
         case "mortar": return xbow
         case "royal ghost","battle healer","ronin","barbarian king","goblin machine","boss bandit","night witch": return 4
@@ -542,6 +543,28 @@ struct PushPlan {
         }
         return towers.priority(mask)
     }
+    // Smoothed choice rates from the eight demonstrations. Apply only to
+    // legal candidates after tactical vetoes. Order: Archers, Monk, Electro
+    // Dragon, Lumberjack, Golem, Collector. See Tests/CrownPlays.json.
+    func playPreference(_ name:String, defending:Bool, crowd:Bool) -> Int32 {
+        guard solo, startTime != nil else { return 0 }
+        let index:Int
+        switch name {
+        case "archers": index = 0
+        case "monk": index = 1
+        case "electro dragon": index = 2
+        case "lumberjack": index = 3
+        case "golem": index = 4
+        case "elixir collector": index = 5
+        default: return 0
+        }
+        let scores:[Int32]
+        if defending { scores = crowd ? [8,7,3,7,1,-1] : [3,-1,6,1,6,1] }
+        else if supporting { scores = [4,0,2,4,0,-1] }
+        else { scores = [2,2,3,2,0,2] }
+        return scores[index]
+    }
+
     var games:Int { weights["matches"] ?? 0 }
     func context(_ name:String,_ defending:Bool,_ threat:Int32) -> String {
         let phase = defending ? "defense-\(threat)" : (supporting ? "support" : (counter ? "counter" : "open"))

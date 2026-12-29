@@ -48,7 +48,9 @@ extension PracticeDeck {
         }
         let lanes = (lanes & 3) | plan.danger
         let defense = lanes != 0 || plan.lane != 0
-        if defense && threat == PushPlan.iceGolem { return .waiting }
+        let finishUnderPressure = plan.solo && plan.towers.rocketFinish != 0 &&
+            plan.towerRoll == 0 && plan.deep == 0 && plan.trackedHog == 0 && plan.lane == 0
+        if defense && threat == PushPlan.iceGolem && !finishUnderPressure { return .waiting }
         // Only count a different, playable card as cover after spending.
         func airCover(after card:PracticeCard) -> Bool {
             reading.hand.contains { entry in
@@ -59,7 +61,7 @@ extension PracticeDeck {
             }
         }
         let witchOnly = plan.clearWitchShot && lanes & ~plan.danger & (3-plan.rocketLane) == 0 && plan.towers.rocketFinish == 0
-        if plan.solo && (!defense || witchOnly),
+        if plan.solo && (!defense || witchOnly || finishUnderPressure),
            defense || plan.passive == 0 || plan.towers.rocketFinish != 0, !plan.towers.kingAtRisk,
            let slot = reading.hand.firstIndex(where:{ $0?.name.lowercased() == "rocket" }),
            let card = reading.hand[slot], reading.elixir >= card.cost {
@@ -117,6 +119,20 @@ extension PracticeDeck {
                 return customCue(reading,lanes:lanes,threat:threat,anticipated:anticipated,plan:plan)
             }
         }
+        // No opening Golems in eight demonstrations. Wait for a quiet board,
+        // then build from the back. An actual incoming lane always wins.
+        if plan.solo && !defense && plan.decisions.isEmpty && plan.quiet && plan.far == 0 &&
+            plan.towerRoll == 0 && !plan.hasFront && !plan.towers.kingAtRisk &&
+            plan.towers.exposed == 0 && !plan.counter && reading.elixir >= 8 &&
+            reading.hand.compactMap({ $0 }).count == 4,
+           let start = plan.startTime, (0...22).contains(-start.timeIntervalSinceNow) {
+            for name in ["archers","monk","electro dragon","lumberjack"] {
+                guard let slot = reading.hand.firstIndex(where:{ $0?.name.lowercased() == name }),
+                      let card = reading.hand[slot], card.cost + 3 <= reading.elixir else { continue }
+                let x:Double = plan.towers.pressure == 1 ? 170 : 539
+                return ArenaCue(slot:slot+1,name:card.name,x:x/709,y:1100.0/1536,location:"Rear opening")
+            }
+        }
         // Escort a confirmed rear Golem before it outruns support. The
         // inner offset leaves the defender in reach of the exposed lane.
         if plan.solo && !defense && plan.supporting && plan.supportCount == 0 &&
@@ -170,6 +186,22 @@ extension PracticeDeck {
             if plan.deep & side == 0 { return .waiting }
         }
         if defense && plan.covered[side-1] > Date() { return .waiting }
+        // Bridge pulls in the Balloon and bridge-spam recordings. Require
+        // a visible crossing, not just a remembered threat. Preserve Hog timing.
+        if plan.solo && defense && plan.close & side != 0 && plan.deep & side == 0 &&
+            plan.towerRoll == 0 && plan.trackedHog == 0 && !plan.expectBait &&
+            (threat == 1 || (threat == 2 && plan.badgeCounts[side-1] >= 2)) &&
+            !cards.contains(where: { entry in
+                guard let unit = entry, unit.cost <= reading.elixir else { return false }
+                let n = unit.name.lowercased()
+                return n == "archers" || n == "electro dragon" ||
+                    (threat == 2 && (n == "monk" || n == "lumberjack"))
+            }),
+           let i = cards.firstIndex(where: { $0?.name.lowercased() == "tornado" }),
+           let pull = cards[i], pull.cost <= reading.elixir {
+            return ArenaCue(slot:i+1,name:pull.name,x:side == 1 ? 0.316 : 0.684,
+                            y:0.49,location:"Pull crossing back")
+        }
         // A moving pair can lose both health bars under the deployment
         // overlay. Require sustained travel before covering the lane.
         if plan.solo && defense && threat == 0 && reading.elixir == 10 && plan.nearCap &&
@@ -404,7 +436,7 @@ extension PracticeDeck {
                 if (n == "dragon rider" || n == "spirit empress") && threat == 2 && !crowd &&
                    !oppositeNeedsCover && reading.elixir >= 9 { tactical = 115 }
                 let learned = plan.bonus(n,true,threat)
-                let adjusted = tactical + max(-4,min(4,learned))
+                let adjusted = tactical + max(-4,min(4,learned)) + plan.playPreference(n,defending:true,crowd:crowd)
                 if adjusted > best { best = adjusted; index = i }
                 continue
             }
@@ -476,7 +508,7 @@ extension PracticeDeck {
             var score = royale_priority(Int32(candidate.cost),Int32(candidate.role),kind,Int32(reading.elixir),
                                         Int32(reserve),Int32(focus),reinforce ? 1 : 0,0,anticipated)
             guard score >= 0 else { continue }
-            score += plan.bonus(n,defense,threat)
+            score += plan.bonus(n,defense,threat) + plan.playPreference(n,defending:false,crowd:false)
 
             if kind == 5 && !plan.late && !plan.towers.behind && anticipated == 0 { score += 30 }
             if kind == 4 && plan.late { score += 20 }

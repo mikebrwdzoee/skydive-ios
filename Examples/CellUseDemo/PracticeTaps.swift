@@ -186,7 +186,10 @@ import DeviceHubMedia
             coach.plan.permitsTowerPressure(name,x:target.x,y:target.y)
         // Validate the live aim independently of the selected portrait.
         let towerRocket = name == "rocket" && coach.plan.solo && target.location.hasPrefix("Rocket ") &&
-            (0.15...0.28).contains(target.y) && (coach.plan.danger == 0 || (target.location == "Rocket tower and support" && coach.plan.clearWitchShot)) &&
+            (0.15...0.28).contains(target.y) && (coach.plan.danger == 0 ||
+             (target.location == "Rocket low tower" && coach.plan.deep == 0 && coach.plan.trackedHog == 0 &&
+              coach.plan.towerRoll == 0 && !coach.plan.towers.kingAtRisk) ||
+             (target.location == "Rocket tower and support" && coach.plan.clearWitchShot)) &&
             (target.location == "Rocket low tower" ?
                 coach.plan.towers.rocketFinish == (target.y < 0.2 ? 3 : lane) :
                 coach.plan.rocketLane == lane)

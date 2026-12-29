@@ -609,6 +609,20 @@ import CoreVideo
         shield.protection(ready:true,threats:2,elixir:1,at:deployed.addingTimeInterval(8))
         precondition(!shield.protect)
         let rocket = PracticeCard(name:"Rocket",cost:6,role:1,feature:[])
+        for side in 1...2 {
+            var demo = PushPlan()
+            demo.solo = true
+            demo.clearSince = now.addingTimeInterval(-4)
+            demo.startTime = now.addingTimeInterval(-8)
+            let opening = PracticeReading(features:[],hand:[monk,rocket,bow,tank],elixir:9,tip:nil)
+            let rear = deck.cue(opening,lanes:0,plan:demo)
+            precondition(rear.name == "Archers" && rear.y > 0.7)
+            let balloon = PracticeReading(features:[],hand:[spell,tank,melee,pump],elixir:8,tip:nil)
+            demo.observe(side,kinds:side == 1 ? [1,0] : [0,1],at:now)
+            let pull = deck.cue(balloon,lanes:side,threat:1,plan:demo)
+            precondition(pull.name == "Tornado" && pull.y == 0.49 && (pull.x < 0.5) == (side == 1))
+            precondition(deck.cue(opening,lanes:side,threat:1,plan:demo).location != "Rear opening")
+        }
         // Replay: a Golem from the back left the 807/3052 tower undefended.
         // When the lane is safe, keep the Dragon and delayed Lumberjack sequence.
         for side in 1...2 {

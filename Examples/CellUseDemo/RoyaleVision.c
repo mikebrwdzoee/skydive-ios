@@ -300,6 +300,52 @@ int royale_king_swarm(const uint8_t *p,int w,int h,int s) {
     return 0;
 }
 
+#include "CrownWeights.h"
+
+uint8_t royale_unit_family(const char *name) {
+    if(name) for(size_t j=0;j<sizeof units/sizeof units[0];j++)
+        if(!strcmp(name,units[j].name)) return units[j].family;
+    return 0;
+}
+
+// Only run on enemy level badges rejected by the portrait matcher.
+// Sample the same 60x60 window at every resolution, excluding the digits.
+static int read_unit(const uint8_t *p,int w,int h,int s,int x,int y) {
+    int xx[60], yy[60];
+    for(int i=0;i<60;i++){
+        xx[i]=x+((i+256-27)*w+256)/512-w/2;
+        yy[i]=y+((i+11)*w+256)/512;
+        if(xx[i]<0 || xx[i]>=w || yy[i]<0 || yy[i]>=h) return 0;
+    }
+    int v[144],total=0;
+    for(int cell=0;cell<36;cell++){
+        int sum[3]={0},dev=0;
+        int left=cell%6*10,top=cell/6*10;
+        for(int i=0;i<100;i++){
+            const uint8_t *q=p+yy[top+i/10]*s+4*xx[left+i%10];
+            for(int c=0;c<3;c++) sum[c]+=q[c];
+        }
+        for(int c=0;c<3;c++){
+            v[3*cell+c]=(sum[c]+50)/100;
+            total+=v[3*cell+c];
+        }
+        for(int i=0;i<100;i++){
+            const uint8_t *q=p+yy[top+i/10]*s+4*xx[left+i%10];
+            for(int c=0;c<3;c++) dev+=abs(q[c]-v[3*cell+c]);
+        }
+        v[108+cell]=(dev+75)/150;
+    }
+    for(int i=0;i<108;i++) v[i]-=(total+54)/108;
+    int best=-100000000,second=best,id=0;
+    for(size_t j=0;j<sizeof units/sizeof units[0];j++){
+        int score=units[j].bias;
+        for(int i=0;i<144;i++) score+=units[j].weight[i]*v[i];
+        if(score>best){second=best;best=score;id=units[j].family;}
+        else if(score>second) second=score;
+    }
+    return best>=32768 && best-second>=36045 ? id : 0;
+}
+
 static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t *bank,int count,uint8_t *matches,
                     const Exposure *refs,const uint8_t *families,int32_t *rider) {
     int scores[ROYALE_MAX_RIVALS];
@@ -327,8 +373,7 @@ static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t
         }
     }
     int best=winner(scores,count);
-    if(best<0) return -1;
-    int family=families ? families[best] : 0;
+    int family=families && best>=0 ? families[best] : 0;
     int py=y*1000/h, px=x*1000/w, edgeX=px<500 ? px : 1000-px;
     // The broader threshold applies only to mobile units in a lane.
     // Require a narrow inner tower corridor for the additional Witch poses.
@@ -338,7 +383,18 @@ static int identify(const uint8_t *p,int w,int h,int s,int x,int y,const uint8_t
     int limit=laneUnit ? (family==ROYALE_MUSKETEER ? 17 : 21) : 15;
     int witchWindow=family==ROYALE_WITCH && abs(edgeX*709/1000-205)<=24 && abs(py*1536/1000-327)<=46;
     if(witchWindow) limit=19;
-    if(scores[best]>=limit*ROYALE_FEATURE_COUNT) return -1;
+    if(best<0 || scores[best]>=limit*ROYALE_FEATURE_COUNT) {
+        if(!families || !matches) return -1;
+        int unit=read_unit(p,w,h,s,x,y);
+        if(!unit) return -1;
+        // Honor hidden samples. A learned match only supplies lane identity.
+        // Tower spells still require a precise visual match in the target zone.
+        for(int k=0;k<count;k++) if(families[k]==unit){
+            matches[k]|=x<w/2 ? 1 : 2;
+            return k;
+        }
+        return -1;
+    }
     if(rider && family==ROYALE_RIDER && laneUnit) {
         int i=x<w/2 ? 0 : 1;
         if(py>rider[i]) { rider[i]=py; rider[i+2]=px; }
@@ -876,3 +932,4 @@ int royale_flight(const uint8_t *p,int w,int h,int stride,int32_t *state,int ms)
     track[9]=depth;
     return eta>=70 && eta<=800 ? (bx<48 ? 1 : 2) : 0;
 }
+
