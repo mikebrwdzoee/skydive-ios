@@ -41,7 +41,7 @@ jobs:
       (github.event_name == 'push' && github.repository == 'mikebrwdzoee/skydive-ios' &&
        github.ref == 'refs/heads/codex/royale-multi')
     timeout-minutes: 60
-    runs-on: macos-26-intel
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v6
       - name: Prepare build tools
