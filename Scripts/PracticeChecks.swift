@@ -608,6 +608,28 @@ import CoreVideo
         precondition(!shield.protect)
         shield.protection(ready:true,threats:2,elixir:1,at:deployed.addingTimeInterval(8))
         precondition(!shield.protect)
+        // Dec 30 recordings: a late bridge engagement after the old six-second
+        // deadline, then split pressure. A single stale reading cannot fire.
+        shield.protection(ready:true,threats:2,elixir:1,at:deployed.addingTimeInterval(8.7))
+        precondition(shield.protect)
+        shield.badgeCounts = [2,2]
+        shield.close = 3
+        shield.track([540,530,-1,-1],at:deployed.addingTimeInterval(9.3))
+        shield.protection(ready:true,threats:0,elixir:2,at:deployed.addingTimeInterval(9.3))
+        precondition(shield.protect)
+        shield.badgeCounts = [2,1]
+        shield.protection(ready:true,threats:1,elixir:2,at:deployed.addingTimeInterval(9.7))
+        precondition(!shield.protect)
+        shield.protection(ready:false,threats:2,elixir:2,at:deployed.addingTimeInterval(10))
+        precondition(!shield.protect)
+        var sparseFlight = PushPlan()
+        sparseFlight.solo = true
+        sparseFlight.trackBalloon((104 << 12) | 470,visible:1,at:now)
+        sparseFlight.trackBalloon((104 << 12) | 506,visible:1,at:now.addingTimeInterval(1.4))
+        precondition(sparseFlight.balloonLane == 1)
+        sparseFlight.trackBalloon(0,visible:0,at:now.addingTimeInterval(1.5))
+        precondition(sparseFlight.balloonLane == 0)
+        print("PASS: late protection, split pressure, lone distraction and sparse Balloon tracking")
         let rocket = PracticeCard(name:"Rocket",cost:6,role:1,feature:[])
         for side in 1...2 {
             var demo = PushPlan()
