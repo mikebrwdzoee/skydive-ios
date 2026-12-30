@@ -196,7 +196,11 @@ import DeviceHubMedia
         let aim = coach.plan.siegeAim(lane)
         let siegeRocket = name == "rocket" && target.location == "Rocket bridge X-Bow" &&
             aim?.x == target.x && aim?.y == target.y
-        let rocket = towerRocket || siegeRocket
+        let balloonRocket = name == "rocket" && target.location == "Rocket incoming Balloon" &&
+            coach.plan.solo && coach.plan.balloonLane == lane && coach.visibleLanes & lane != 0 &&
+            target.x == coach.plan.balloonAim.x && target.y == coach.plan.balloonAim.y &&
+            (0.43...0.61).contains(target.y)
+        let rocket = towerRocket || siegeRocket || balloonRocket
         let wanted = target.slot == slot+1 && current?.name == target.name &&
             (0.1...0.9).contains(target.x) &&
             (pressure || rocket || (name != "rocket" && (0.48...0.74).contains(target.y) &&
@@ -223,7 +227,7 @@ import DeviceHubMedia
         let switchReady = raised == slot && replacement != slot && calibrated(replacement) &&
             read.playable(replacement) && read.hand[replacement]?.name == target.name &&
             target == coach.cue && (0.1...0.9).contains(target.x) &&
-            (witchShot || ((newDefense || towerRoll || cappedCover || rearSwitch) && (0.48...0.74).contains(target.y)))
+            (witchShot || balloonRocket || ((newDefense || towerRoll || cappedCover || rearSwitch) && (0.48...0.74).contains(target.y)))
         let action = tracker.observe(at:stamp,raised:raised,boundary:boundary,current:current?.id,
                                      amount:read.elixir,stillWanted:wanted,fresh:valid(),
                                      staging:staging,replacementReady:switchReady)
