@@ -121,6 +121,11 @@ static void check_king_swarm(void){
  for(int i=0;i<4;i++)level(120,750+32*i);
  assert(!royale_king_swarm(p,W,H,W*4));
  memset(img,0,sizeof img);
+ level(285,1068); level(320,1068); level(396,1068);
+ assert(!royale_king_swarm(p,W,H,W*4));
+ level(430,1068);
+ assert(royale_king_swarm(p,W,H,W*4)==1);
+ memset(img,0,sizeof img);
  puts("PASS: King flank swarm, distinct tags, lone troops and bridge exclusions");
 }
 static void test_deck(void) {
