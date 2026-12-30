@@ -337,7 +337,7 @@ struct RoyaleCoach {
                 let kind = PushPlan.classify(samples[i].name)
                 if kind == PushPlan.goblins && matches[i] & (4 << side) != 0 { goblins[side] = true }
                 if previous.indices.contains(i) && previous[i] & matches[i] & (1 << side) != 0 &&
-                    ["x-bow","xbow","musketeer","firecracker","archer queen","princess","dart goblin"].contains(PushPlan.baseName(samples[i].name)) {
+                    ["x-bow","xbow","musketeer","firecracker","archer queen","princess","dart goblin","witch","wizard","ice wizard","executioner","magic archer","archers","bomber","bowler","sparky","cannon cart"].contains(PushPlan.baseName(samples[i].name)) {
                     projectiles |= 1 << side
                 }
                 // Require the same valuable target in the narrow tower zone
