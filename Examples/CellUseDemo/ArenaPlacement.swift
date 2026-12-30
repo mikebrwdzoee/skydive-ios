@@ -219,6 +219,21 @@ extension PracticeDeck {
                                 y:(ranged ? 1060.0 : 984.0)/1536,location:"Guard exposed King flank")
             }
         }
+        // Replay 22-47-27, 130–138s. Six or more badges crossed while
+        // the hand held Monk, Collector, Rocket and Golem. A skeleton
+        // label describes only one unit. Don't wait for the tank label.
+        if plan.solo && defense && roll == 0 && reading.elixir >= 9 &&
+            plan.close & side != 0 && plan.badgeCounts[side-1] >= 5 &&
+            (plan.crossingPair & side != 0 || plan.advancing & side != 0 || plan.deep & side != 0) &&
+            threat != 1 && !hog && plan.trackedHog == 0 &&
+            !cards.contains(where: { ["tornado","electro dragon","archers"].contains(PushPlan.baseName($0?.name ?? "")) }),
+           let slot = cards.firstIndex(where: { PushPlan.baseName($0?.name ?? "") == "monk" }),
+           let unit = cards[slot], unit.cost <= reading.elixir {
+            // Meet the wave just inside the bridge, then step back with it.
+            let y = plan.deep & side != 0 ? 856.0 : 780.0
+            return ArenaCue(slot:slot+1,name:unit.name,x:(side == 1 ? 196.0 : 513.0)/709,
+                            y:y/1536,location:"Intercept crowded bridge")
+        }
         // A moving pair can lose both health bars under the deployment
         // overlay. Require sustained travel before covering the lane.
         if plan.solo && defense && threat == 0 && reading.elixir == 10 && plan.nearCap &&
