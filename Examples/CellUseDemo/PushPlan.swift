@@ -26,7 +26,7 @@ struct PushPlan {
             return
         }
         let travel = y-canopy.y
-        if dt <= 0 || dt > 0.85 || abs(x-canopy.x)>24 || travel < -8 || travel > 54 {
+        if dt <= 0 || dt > 1.6 || abs(x-canopy.x)>24 || travel < -8 || travel > 54 {
             canopy = (x,y,time)
             balloonLane = 0
             return
@@ -155,14 +155,27 @@ struct PushPlan {
     private(set) var monkDeployed = Date.distantPast
     private var monkLane = 0
     private var readyAt = Date.distantPast
+    private var readySince = Date.distantPast
     private(set) var protect = false
     func shouldProtect(at stamp:Date) -> Bool { protect && readyAt == stamp }
     mutating func protection(ready:Bool, threats:Int, elixir:Int, at time:Date) {
         let age = time.timeIntervalSince(monkDeployed)
         let gap = time.timeIntervalSince(readyAt)
-        protect = solo && ready && gap > 0 && gap <= 0.55 && (0...6).contains(age) &&
-            monkLane != 0 && threats & monkLane != 0 && close & monkLane != 0 &&
-            towerRoll == 0 && freshHog == 0 && elixir >= (expectBait ? 4 : 1)
+        // Require two fresh observations, but allow a slower capture cadence.
+        let continuous = gap > 0 && gap <= 0.85
+        if ready && !continuous { readySince = time }
+        let held = time.timeIntervalSince(readySince)
+        let i = monkLane == 2 ? 1 : 0
+        let identified = threats & monkLane != 0
+        // At spawn the defender may still be walking up from behind the
+        // tower. Wait for contact unless a projectile source is confirmed.
+        let group = held >= 1 && badgeCounts[i] >= 2 &&
+            heights[i] >= (held >= 4.5 ? 355 : 475) &&
+            ![Self.skeletons,Self.spirit,Self.iceGolem,Self.building,Self.spell,Self.collector].contains(types[i])
+        let reserve = expectBait && !towers.kingAtRisk && !towers.lostFriendly(i+1) ? 4 : 1
+        protect = solo && ready && continuous && (0...19).contains(age) &&
+            (1...2).contains(monkLane) && (identified || group) && close & monkLane != 0 &&
+            towerRoll == 0 && freshHog == 0 && trackedHog == 0 && elixir >= reserve
         readyAt = ready ? time : .distantPast
     }
     var freshHog = 0
