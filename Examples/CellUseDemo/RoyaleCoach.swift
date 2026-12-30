@@ -414,7 +414,8 @@ struct RoyaleCoach {
             let intercept = target.answersBarrel(plan.towerRoll)
             let rush = threat == 5 && plan.trackedHog & side != 0
             let towerShot = target.name == "Rocket" && plan.clearWitchShot
-            if target == previousCue || intercept || rush || towerShot { cue = target }
+            let flank = plan.towers.kingSwarm != 0 && target.location == "Clear King flank"
+            if target == previousCue || flank || intercept || rush || towerShot { cue = target }
             previousCue = target
         } else { previousCue = .waiting }
         let defending = lanes != 0
