@@ -77,4 +77,5 @@ int royale_scan_lanes(const uint8_t *p,int w,int h,int stride,const uint8_t *ban
 
 uint8_t royale_unit_family(const char *lowercase_name);
 
+int royale_balloon(const uint8_t *p,int w,int h,int s);
 int royale_pack(const uint8_t *p,int w,int h,int s);
