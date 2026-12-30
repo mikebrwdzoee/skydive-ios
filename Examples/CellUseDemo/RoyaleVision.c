@@ -278,6 +278,28 @@ static bool stacked(const uint8_t *p,int stride,int d) {
 // Stacked enemies at the King can extend below the normal lane scan.
 // Count distinct level labels in a small box on each flank.
 
+// Mean green channel from six enemy level-11 badges in the two Dec 29
+// replays (yellow and white digits). Sample in 512-wide reference pixels.
+static bool flank_badge(const uint8_t *q,int w,int stride) {
+    static const uint8_t model[5][7]={
+        {34,172,184,115,190,44,15},{41,181,213,25,229,41,15},
+        {39,174,207,27,230,36,15},{44,84,76,28,104,31,17},
+        {15,20,22,23,23,22,23}
+    };
+    if(q[1]>105 || q[2]<q[1]+55) return false;
+    int loss=0, red=0;
+    for(int j=0;j<5;j++){
+        const uint8_t *row=q+((j-2)*3*w/512)*stride;
+        for(int i=0;i<7;i++){
+            const uint8_t *v=row+((i-3)*2*w/512)*4;
+            loss+=abs(v[1]-model[j][i]);
+            red+=v[2]>95 && v[2]>v[1]+55 && v[2]>v[0]+30;
+        }
+        if(loss>35*40) return false;
+    }
+    return red>=16;
+}
+
 int royale_king_swarm(const uint8_t *p,int w,int h,int s) {
     if(!valid(p,w,h,s)) return 0;
     int d=(w+177)/355;
@@ -287,16 +309,24 @@ int royale_king_swarm(const uint8_t *p,int w,int h,int s) {
         const uint8_t *row=p+y*s;
         for(int x=w/3; x<2*w/3; x++) {
             const uint8_t *q=row+x*4;
-            if(!numeral(q)) continue;
+            if(!numeral(q) && (w<480 || !flank_badge(q,w,s))) continue;
+            if(x>=w/2 && x<=w/2+12*d) {
+                int duplicate=0;
+                for(int k=0;k<count[0];k++)
+                    duplicate |= x-bx[0][k]<=12*d && abs(y-by[0][k])<=9*d;
+                if(duplicate) continue;
+            }
             int side=x<w/2 ? 0 : 1;
             int i=0;
             while(i<count[side] && (abs(x-bx[side][i])>12*d || abs(y-by[side][i])>9*d)) i++;
-            if(i<count[side] || !stacked(q,s,d)) continue;
+            if(i<count[side] || (numeral(q) && !stacked(q,s,d))) continue;
             bx[side][i]=x;
             by[side][i]=y;
             if(++count[side]==4) return 1<<side;
         }
     }
+    // A Graveyard can surround the King on both sides.
+    if(count[0]+count[1]>=4) return count[0]>=count[1] ? 1 : 2;
     return 0;
 }
 
