@@ -50,6 +50,23 @@ extension PracticeDeck {
         let defense = lanes != 0 || plan.lane != 0
         let finishUnderPressure = plan.solo && plan.towers.rocketFinish != 0 &&
             plan.towerRoll == 0 && plan.deep == 0 && plan.trackedHog == 0 && plan.lane == 0
+        if plan.solo && plan.balloonLane != 0 && roll == 0 && !finishUnderPressure &&
+            plan.trackedHog == 0 && plan.covered[plan.balloonLane-1] <= Date() {
+            let left = plan.balloonLane == 1
+            for name in ["electro dragon","archers","rocket","tornado"] {
+                guard let slot = reading.hand.firstIndex(where:{ PushPlan.baseName($0?.name ?? "") == name }),
+                      let card = reading.hand[slot], card.cost <= reading.elixir else { continue }
+                if name == "rocket" {
+                    return ArenaCue(slot:slot+1,name:card.name,x:plan.balloonAim.x,y:plan.balloonAim.y,
+                                    location:"Rocket incoming Balloon")
+                }
+                if name == "tornado" {
+                    guard plan.balloonAim.y >= 0.53 else { return .waiting }
+                    return ArenaCue(slot:slot+1,name:card.name,x:left ? 0.38 : 0.62,y:0.49,location:"Pull Balloon inward")
+                }
+                return ArenaCue(slot:slot+1,name:card.name,x:left ? 0.35 : 0.65,y:0.57,location:"Intercept Balloon")
+            }
+        }
         // Let a healthy tower handle a lone rolling spell or small distraction.
         // Barrel landings and immediate King defense were handled above.
         if plan.solo && defense && !finishUnderPressure && roll == 0 &&
