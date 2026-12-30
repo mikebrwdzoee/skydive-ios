@@ -50,6 +50,47 @@ extension PracticeDeck {
         let defense = lanes != 0 || plan.lane != 0
         let finishUnderPressure = plan.solo && plan.towers.rocketFinish != 0 &&
             plan.towerRoll == 0 && plan.deep == 0 && plan.trackedHog == 0 && plan.lane == 0
+        // Let a healthy tower handle a lone rolling spell or small distraction.
+        // Barrel landings and immediate King defense were handled above.
+        if plan.solo && defense && !finishUnderPressure && roll == 0 &&
+            plan.trackedHog == 0 && !plan.towers.critical && !plan.towers.kingAtRisk &&
+            (lanes == 1 || lanes == 2) && !plan.towers.lostFriendly(lanes) &&
+            plan.badgeCounts[lanes-1] <= 1 &&
+            [PushPlan.spell,PushPlan.spirit,PushPlan.skeletons].contains(threat) {
+            return .waiting
+        }
+        // Dec 29: Collector/Rocket/Tornado/Golem repeatedly locked all four
+        // options. Pull the crossing while cycling to real cover. Never
+        // assume the preview is already playable or spend Rocket on a swarm.
+        if !finishUnderPressure && reading.elixir >= 3 {
+            let crossing = plan.crossingToCover()
+            if crossing != 0 {
+                let i = crossing-1
+                let left = crossing == 1
+                let depth = plan.crossingDepth(crossing)
+                let names = reading.hand.map { PushPlan.baseName($0?.name ?? "") }
+                let next = PushPlan.baseName(plan.nextCard ?? "")
+                let readyNext = (next == "archers" && reading.elixir >= 6) ||
+                    (next == "electro dragon" && reading.elixir >= 8)
+                let locked = Set(names) == Set(["rocket","tornado","elixir collector","golem"])
+                if locked && (readyNext || depth >= 500 || plan.badgeCounts[i] >= 5 || reading.elixir >= 9),
+                   let slot = names.firstIndex(of:"tornado"), let card = reading.hand[slot],
+                   card.cost <= reading.elixir {
+                    let x:Double = left ? 239 : 470
+                    let y:Double = depth >= 580 ? 881 : (depth >= 530 ? 826 : 760)
+                    return ArenaCue(slot:slot+1,name:card.name,x:x/709,y:y/1536,location:"Pull crossing and cycle")
+                }
+                if plan.badgeCounts[i] >= 4 || plan.types[i] == 1 || plan.types[i] == PushPlan.witch {
+                    for name in ["electro dragon","archers"] {
+                        guard let slot = names.firstIndex(of:name), let card = reading.hand[slot],
+                              card.cost <= reading.elixir else { continue }
+                        let x:Double = left ? 273 : 436
+                        let y:Double = depth >= 570 ? 1040 : 939
+                        return ArenaCue(slot:slot+1,name:card.name,x:x/709,y:y/1536,location:"Cover grouped crossing")
+                    }
+                }
+            }
+        }
         if defense && threat == PushPlan.iceGolem && !finishUnderPressure { return .waiting }
         // Only count a different, playable card as cover after spending.
         func airCover(after card:PracticeCard) -> Bool {
