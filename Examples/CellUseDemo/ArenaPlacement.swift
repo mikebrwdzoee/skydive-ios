@@ -22,7 +22,7 @@ extension PracticeDeck {
         // cluster, pull away from its flank, even with another push at the bridge.
         if plan.solo && plan.towers.kingSwarm != 0 {
             let side = plan.towers.kingSwarm
-            for name in ["tornado","arrows","zap","giant snowball","valkyrie","baby dragon","electro dragon","archers"] {
+            for name in ["tornado","arrows","zap","giant snowball","valkyrie","baby dragon","electro dragon","archers","lumberjack","monk"] {
                 guard let i = reading.hand.firstIndex(where:{ PushPlan.baseName($0?.name ?? "") == name }),
                       let card = reading.hand[i], card.cost <= reading.elixir else { continue }
                 if plan.covered[side-1] > Date() && name != "tornado" { return .waiting }
