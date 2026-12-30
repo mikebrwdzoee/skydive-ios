@@ -68,6 +68,15 @@ struct RivalSample: Codable, Equatable, Sendable, Identifiable {
             }
         }
     }
+    static func balloon(_ screen:PreparedScreen) -> Int {
+        let p = screen.buffer
+        guard CVPixelBufferGetPixelFormatType(p) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(p,.readOnly) == kCVReturnSuccess else { return 0 }
+        defer { CVPixelBufferUnlockBaseAddress(p,.readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(p)?.assumingMemoryBound(to:UInt8.self) else { return 0 }
+        return Int(royale_balloon(base,Int32(CVPixelBufferGetWidth(p)),
+                                  Int32(CVPixelBufferGetHeight(p)),Int32(CVPixelBufferGetBytesPerRow(p))))
+    }
     static func inspect(_ screen:PreparedScreen, samples:[Self], center:CGPoint? = nil, cached:Bank? = nil) -> (Int,[UInt8],[Int32],[Int32],[UInt8],Int,[Int32],Int) {
         let p = screen.buffer
         guard CVPixelBufferGetPixelFormatType(p) == kCVPixelFormatType_32BGRA,
@@ -384,6 +393,9 @@ struct RoyaleCoach {
             plan.witchAtTower = true
             plan.towerTarget = "Witch"
         }
+        let canopy = plan.solo && visibleLanes != 0 ? RivalSample.balloon(screen) : 0
+        plan.trackBalloon(canopy,visible:visibleLanes,at:lastFrame)
+        if plan.balloonLane != 0 { kinds[plan.balloonLane-1] = 1 }
         plan.observe(mask,kinds:kinds,at:lastFrame,rider:rider)
         plan.protection(ready:reading.monkReady && selectedSlot == nil && layout == 0,
                         threats:projectiles,elixir:reading.elixir,at:lastFrame)
@@ -415,7 +427,7 @@ struct RoyaleCoach {
             let rush = threat == 5 && plan.trackedHog & side != 0
             let towerShot = target.name == "Rocket" && plan.clearWitchShot
             let flank = plan.towers.kingSwarm != 0 && target.location == "Clear King flank"
-            if target == previousCue || flank || intercept || rush || towerShot { cue = target }
+            if target == previousCue || (plan.balloonLane != 0 && target.location == "Rocket incoming Balloon") || flank || intercept || rush || towerShot { cue = target }
             previousCue = target
         } else { previousCue = .waiting }
         let defending = lanes != 0
