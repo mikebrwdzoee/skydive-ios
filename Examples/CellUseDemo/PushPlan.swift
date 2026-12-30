@@ -10,6 +10,34 @@ struct PushPlan {
     var supportCount = 0
     var pumpLane = 0
     var pumpUntil = Date.distantPast
+    // Require downward displacement on the same path. Stationary tower
+    // trim and the deployment overlay can resemble an isolated red canopy.
+    private var canopy = (x:0,y:0,time:Date.distantPast)
+    private var balloonUntil = Date.distantPast
+    private(set) var balloonLane = 0
+    private(set) var balloonAim = (x:0.0,y:0.0)
+    mutating func trackBalloon(_ raw:Int, visible:Int, at time:Date) {
+        let x = raw >> 12, y = raw & 4095
+        let side = x < 256 ? 1 : 2
+        let dt = time.timeIntervalSince(canopy.time)
+        if time >= balloonUntil || visible & balloonLane == 0 { balloonLane = 0 }
+        guard solo, raw != 0, visible & side != 0 else {
+            if !solo { balloonLane = 0 }
+            return
+        }
+        let travel = y-canopy.y
+        if dt <= 0 || dt > 0.85 || abs(x-canopy.x)>24 || travel < -8 || travel > 54 {
+            canopy = (x,y,time)
+            balloonLane = 0
+            return
+        }
+        guard travel >= 12 && dt >= 0.12 && Double(travel)/dt < 95 else { return }
+        canopy = (x,y,time)
+        balloonLane = side
+        balloonUntil = time.addingTimeInterval(0.55)
+        // Aim ahead of the envelope at the projected ground shadow.
+        balloonAim = (Double(x)/512, min(0.61,Double(y+115)/1108))
+    }
     var danger = 0
     var far = 0
     private var highSince: Date?
