@@ -80,7 +80,10 @@ extension PracticeDeck {
                     let y:Double = depth >= 580 ? 881 : (depth >= 530 ? 826 : 760)
                     return ArenaCue(slot:slot+1,name:card.name,x:x/709,y:y/1536,location:"Pull crossing and cycle")
                 }
-                if plan.badgeCounts[i] >= 4 || plan.types[i] == 1 || plan.types[i] == PushPlan.witch {
+                let air = plan.types[i] == 1
+                let hasBlocker = names.contains("monk") || names.contains("lumberjack")
+                if air || (!hasBlocker && threat != 2 && plan.types[i] != 2 &&
+                    (plan.badgeCounts[i] >= 4 || plan.types[i] == PushPlan.witch)) {
                     for name in ["electro dragon","archers"] {
                         guard let slot = names.firstIndex(of:name), let card = reading.hand[slot],
                               card.cost <= reading.elixir else { continue }
