@@ -675,7 +675,33 @@ static int surface(const uint8_t *p,int w,int h,int s,const uint8_t *anchors,int
         }
         if(hits>peak) peak=hits;
     }
-    return peak>=46 ? 1 : (peak<9 ? 0 : -1);
+    if(peak>=46) return 1;
+    // One fallen enemy Princess Tower produces a step-shaped placement
+    // line. Confirm both horizontal segments and the central riser.
+    if(peak>=18 && peak<=40) {
+        int lower[2]={0},upper[2]={0},riser=0;
+        for(int y=510*h/1536;y<=757*h/1536;y++) {
+            if(y>580*h/1536 && y<710*h/1536) continue;
+            int hits[2]={0};
+            for(int x=35;x<675;x+=10) {
+                const uint8_t *q=p+y*s+4*(x*w/709);
+                if(q[2]>195 && q[2]>q[1]+95 && q[2]>q[0]+85) hits[x>=355]++;
+            }
+            int *row=y>=710*h/1536?lower:upper;
+            for(int i=0;i<2;i++) if(hits[i]>row[i]) row[i]=hits[i];
+        }
+        for(int x=340*w/709;x<=370*w/709;x++) {
+            int hits=0;
+            for(int y=585;y<705;y+=5) {
+                const uint8_t *q=p+(y*h/1536)*s+4*x;
+                hits+=q[2]>195 && q[2]>q[1]+95 && q[2]>q[0]+85;
+            }
+            if(hits>riser) riser=hits;
+        }
+        for(int i=0;i<2;i++) if(lower[i]>=18 && lower[1-i]<10 &&
+            upper[1-i]>=20 && riser>=14) return 1;
+    }
+    return peak<9 ? 0 : -1;
 }
 
 int royale_surface(const uint8_t *p,int w,int h,int s,const uint8_t *anchors,int bytes) {
@@ -987,4 +1013,29 @@ int royale_pack(const uint8_t *p,int w,int h,int s){
         if(n>=2 && purple>w*w/950)mask|=lane;
     }
     return mask;
+}
+
+// Mean red-minus-blue envelope from four labeled Balloon frames, both lanes.
+// Match a contrasting canopy, not the red deployment overlay.
+int royale_balloon(const uint8_t *p,int w,int h,int s) {
+    if(!valid(p,w,h,s) || w<480 || h<1000) return 0;
+    static const unsigned char ref[81]={124,97,61,51,44,75,80,96,102,118,117,106,115,79,129,76,84,125,105,115,196,162,187,163,194,164,132,109,177,205,175,175,163,194,195,135,111,176,147,206,196,192,165,199,114,106,136,128,176,161,172,185,191,76,93,109,119,171,175,157,175,55,83,76,105,59,121,110,114,89,36,103,80,72,67,99,69,48,89,84,103};
+    int best=99999, pos=0;
+    for(int y=380;y<=554;y+=6) for(int x=68;x<=444;x+=6) {
+        if(x>210 && x<302) continue;
+        const uint8_t *q=p+(y*h/1108)*s+4*(x*w/512);
+        if(q[2]<150 || q[2]-q[0]<85 || q[1]>112) continue;
+        int sum=0,k=0,red=0;
+        for(int j=-40;j<=40;j+=10) {
+            const uint8_t *row=p+((y+j)*h/1108)*s;
+            for(int i=-40;i<=40;i+=10) {
+                const uint8_t *a=row+4*((x+i)*w/512);
+                int v=a[2]-a[0];
+                red+=v>108 && a[1]<105;
+                sum+=abs((v<0?0:v)-ref[k++]);
+            }
+        }
+        if(red>=14 && red<=45 && sum<best) {best=sum;pos=(x<<12)|y;}
+    }
+    return best<2600 ? pos : 0;
 }
