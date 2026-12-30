@@ -1,0 +1,44 @@
+workflows:
+  crownline:
+    name: Crown Line unsigned ba566da
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: "26.2"
+    scripts:
+      - name: Build and test pinned iOS source
+        script: |
+          set -euo pipefail
+          rev=ba566daaeb6f9651b59dec81b7e76e90c62a087f
+          git cat-file -e "$rev^{commit}" || git fetch --depth=1 origin "$rev"
+          git checkout --detach "$rev"
+          test "$(git rev-parse HEAD)" = "$rev"
+          command -v xcodegen || brew install xcodegen
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v rustup; then
+            curl -fsSL https://sh.rustup.rs -o /tmp/rustup-init.sh
+            sh /tmp/rustup-init.sh -y --profile minimal --no-modify-path
+          fi
+          # Enable the existing Xcode 26 compatibility edits in this CI checkout.
+          GITHUB_ACTIONS=true bash Scripts/build-macos.sh
+      - name: Verify and checksum unsigned IPA
+        script: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, plistlib, re, zipfile
+          with zipfile.ZipFile(".build/cell-use-demo-unsigned.ipa") as z:
+              assert z.testzip() is None
+              info, = [n for n in z.namelist() if re.fullmatch(r"Payload/[^/]+\.app/Info.plist", n)]
+              root = info[:-10]
+              exe = root + plistlib.loads(z.read(info))["CFBundleExecutable"]
+              assert z.getinfo(exe).external_attr >> 16 & 0o111
+              assert z.read(exe)[:4].hex() in ("cffaedfe", "cafebabe", "cafebabf")
+              assert json.loads(z.read(root + "ArenaRivals.json"))
+          PY
+          mkdir -p output
+          cp .build/cell-use-demo-unsigned.ipa output/Skydive-Battle-unsigned.ipa
+          cd output
+          shasum -a 256 Skydive-Battle-unsigned.ipa > SHA256SUMS
+    artifacts:
+      - output/Skydive-Battle-unsigned.ipa
+      - output/SHA256SUMS
