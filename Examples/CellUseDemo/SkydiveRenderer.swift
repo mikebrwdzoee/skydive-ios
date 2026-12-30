@@ -155,7 +155,10 @@ actor SkydiveRenderer {
                 return PreparedScreen(buffer:pixel,duplicate:true)
             }
         }
-        let changed = tapTarget.map { reference == previousTime && changedSwitch(at:$0,base:base,stride:stride) } ?? false
+        var changed = false
+        if let target = tapTarget, reference == previousTime {
+            changed = changedSwitch(at: target, base: base, stride: stride)
+        }
         previous = pixel
         previousTime = time
         return PreparedScreen(buffer:pixel,duplicate:false,settleLimitReached:scrollEnded != nil,switchChanged:changed)
