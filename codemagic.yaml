@@ -1,6 +1,6 @@
 workflows:
   crownline:
-    name: Crown Line unsigned ba566da
+    name: Crown Line unsigned 9eb3ab5
     instance_type: mac_mini_m2
     max_build_duration: 60
     environment:
@@ -9,7 +9,7 @@ workflows:
       - name: Build and test pinned iOS source
         script: |
           set -euo pipefail
-          rev=ba566daaeb6f9651b59dec81b7e76e90c62a087f
+          rev=9eb3ab5e613f627d07540c6b13e3ff2d37e8353c
           git cat-file -e "$rev^{commit}" || git fetch --depth=1 origin "$rev"
           git checkout --detach "$rev"
           test "$(git rev-parse HEAD)" = "$rev"
