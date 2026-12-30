@@ -33,6 +33,26 @@ struct PushPlan {
     var health = [-1,-1]
     var rushing = 0
     private var heights = [0,0]
+
+    // 23-17-35 and 23-19-39. Score current crossings independently of a
+    // queued push. The deepest badge is in thousandths of screen height.
+    func crossingToCover() -> Int {
+        guard solo, towerRoll == 0, trackedHog == 0, preparingPull == 0 else { return 0 }
+        var best = 0, bestScore = 0
+        for i in 0..<2 {
+            let bit = 1 << i
+            guard close & bit != 0, covered[i] <= Date(),
+                  ![Self.spell,Self.building,Self.collector,Self.tesla,Self.xbow,5].contains(types[i]) else { continue }
+            let count = badgeCounts[i]
+            let depth = heights[i]
+            guard count >= 3, depth >= 480 || (count >= 5 && depth >= 450) else { continue }
+            if count <= 3 && [Self.skeletons,Self.iceGolem,Self.spirit].contains(types[i]) { continue }
+            let score = min(count,8) + (depth >= 580 ? 4 : 0) + (towers.lostFriendly(bit) ? 2 : 0)
+            if score > bestScore { bestScore = score; best = bit }
+        }
+        return best
+    }
+    func crossingDepth(_ side:Int) -> Int { heights[side-1] }
     private var pairY = [0,0]
     private var pairAt = [Date.distantPast,Date.distantPast]
     private var pairUntil = [Date.distantPast,Date.distantPast]
